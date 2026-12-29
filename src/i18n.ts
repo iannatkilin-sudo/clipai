@@ -418,8 +418,8 @@ export const MODELS: {
 }[] = [
   { id: 'kling', nameKey: 'modelKling', bodyKey: 'modelKlingBody', speed: 'speedFast', cost: 20, modes: ['short', 't2v'] },
   { id: 'veo', nameKey: 'modelVeo', bodyKey: 'modelVeoBody', speed: 'speedStudio', cost: 20, modes: ['short', 't2v'] },
-  { id: 'kling-pro', nameKey: 'modelKlingPro', bodyKey: 'modelKlingProBody', speed: 'speedStudio', cost: 20, modes: ['i2v'] },
   { id: 'live-portrait', nameKey: 'modelLivePortrait', bodyKey: 'modelLivePortraitBody', speed: 'speedFast', cost: 3, modes: ['i2v'] },
+  { id: 'kling-pro', nameKey: 'modelKlingPro', bodyKey: 'modelKlingProBody', speed: 'speedStudio', cost: 20, modes: ['i2v'] },
   { id: 'flux', nameKey: 'modelFlux', bodyKey: 'modelFluxBody', speed: 'speedBalanced', cost: 2, modes: ['t2i', 'storyboard'] },
   { id: 'eleven', nameKey: 'modelVoice', bodyKey: 'modelVoiceBody', speed: 'speedFast', cost: 3, modes: ['voice'] },
 ]

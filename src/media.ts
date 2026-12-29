@@ -23,25 +23,39 @@ export function samplePhotoUrl(lang: Lang) {
     : sampleSvg('ClipAi.io sample', 'Photo → Video')
 }
 
+const MIN_MODEL_SIDE = 512
+
 export async function toModelImageUrl(src: string) {
-  if (
+  const image = await loadImage(src)
+  const width = image.naturalWidth || image.width
+  const height = image.naturalHeight || image.height
+  if (!width || !height) return src
+
+  const minSide = Math.min(width, height)
+  const needsUpscale = minSide < MIN_MODEL_SIDE
+  const alreadyRaster =
     src.startsWith('data:image/png') ||
     src.startsWith('data:image/jpeg') ||
     src.startsWith('data:image/jpg') ||
     src.startsWith('data:image/webp') ||
     src.startsWith('http://') ||
     src.startsWith('https://')
-  ) {
-    return src
-  }
 
-  const image = await loadImage(src)
+  if (!needsUpscale && alreadyRaster) return src
+
+  const scale = needsUpscale ? MIN_MODEL_SIDE / minSide : 1
   const canvas = document.createElement('canvas')
-  canvas.width = image.naturalWidth || 960
-  canvas.height = image.naturalHeight || 1280
+  canvas.width = Math.max(MIN_MODEL_SIDE, Math.ceil(width * scale))
+  canvas.height = Math.max(MIN_MODEL_SIDE, Math.ceil(height * scale))
+  if (!needsUpscale) {
+    canvas.width = width
+    canvas.height = height
+  }
   const ctx = canvas.getContext('2d')
   if (!ctx) return src
-  ctx.drawImage(image, 0, 0)
+  ctx.imageSmoothingEnabled = true
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
   return canvas.toDataURL('image/png')
 }
 
@@ -79,6 +93,7 @@ export async function downloadResult(item: GalleryItem) {
 function loadImage(src: string) {
   return new Promise<HTMLImageElement>((resolve, reject) => {
     const image = new Image()
+    if (src.startsWith('http://') || src.startsWith('https://')) image.crossOrigin = 'anonymous'
     image.onload = () => resolve(image)
     image.onerror = () => reject(new Error('image'))
     image.src = src

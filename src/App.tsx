@@ -669,9 +669,17 @@ function Studio({
     if (!file) return
     const reader = new FileReader()
     reader.onload = () => {
-      setPhotoUrl(String(reader.result))
-      setPhotoName(file.name)
-      setError('')
+      void toModelImageUrl(String(reader.result))
+        .then((prepared) => {
+          setPhotoUrl(prepared)
+          setPhotoName(file.name)
+          setError('')
+        })
+        .catch(() => {
+          setPhotoUrl(String(reader.result))
+          setPhotoName(file.name)
+          setError('')
+        })
     }
     reader.readAsDataURL(file)
   }
