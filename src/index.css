@@ -713,13 +713,30 @@ main {
   flex-wrap: wrap;
 }
 
+.object-contain {
+  object-fit: contain;
+}
+
+.max-h-80 {
+  max-height: 20rem;
+}
+
+.w-full {
+  width: 100%;
+}
+
+.bg-black\/40 {
+  background: rgb(0 0 0 / 0.4);
+}
+
 .photo-preview {
   width: 100%;
   border-radius: 12px;
   border: 1px solid var(--line);
   margin-top: 8px;
-  max-height: 140px;
-  object-fit: cover;
+  max-height: 20rem;
+  object-fit: contain;
+  background: rgb(0 0 0 / 0.4);
 }
 
 .seed-lock {
@@ -774,6 +791,9 @@ main {
 .gallery-item video {
   width: 100%;
   display: block;
+  max-height: 20rem;
+  object-fit: contain;
+  background: rgb(0 0 0 / 0.4);
 }
 
 .storyboard-card p {
@@ -868,9 +888,9 @@ main {
 .result-frame video {
   display: block;
   width: 100%;
-  max-height: 420px;
+  max-height: 20rem;
   object-fit: contain;
-  background: #071014;
+  background: rgb(0 0 0 / 0.4);
 }
 
 .gallery {

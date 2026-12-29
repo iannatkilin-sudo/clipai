@@ -94,6 +94,42 @@ export async function falWithFallback(models: string[], input: Record<string, un
   throw new Error(lastError)
 }
 
+export async function resolveFalImageUrl(image: string) {
+  if (image.startsWith('https://') || image.startsWith('http://')) return image
+  if (!image.startsWith('data:')) throw new Error('Image must be a URL or a base64 data URI')
+
+  const match = image.match(/^data:([^;]+);base64,(.+)$/)
+  if (!match) throw new Error('Image data URI is invalid')
+  const contentType = match[1] || 'image/jpeg'
+  const bytes = Buffer.from(match[2], 'base64')
+  const extension = contentType.includes('png') ? 'png' : contentType.includes('webp') ? 'webp' : 'jpg'
+
+  try {
+    const initiate = await fetch('https://rest.alpha.fal.ai/storage/upload/initiate?storage_type=fal-cdn-v3', {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({
+        content_type: contentType,
+        file_name: `clipai-upload.${extension}`,
+      }),
+    })
+    const payload = (await readJson(initiate)) as { upload_url?: string; file_url?: string }
+    if (!initiate.ok || !payload.upload_url || !payload.file_url) {
+      throw new Error(errorMessage(payload as Record<string, unknown>, 'Fal storage upload failed'))
+    }
+    const uploaded = await fetch(payload.upload_url, {
+      method: 'PUT',
+      headers: { 'Content-Type': contentType },
+      body: bytes,
+    })
+    if (!uploaded.ok) throw new Error('Fal storage upload failed')
+    return payload.file_url
+  } catch {
+    // Kling and other Fal models also accept inline base64 data URIs.
+    return image
+  }
+}
+
 export function imageUrl(result: FalResult) {
   return result.images?.[0]?.url || ''
 }

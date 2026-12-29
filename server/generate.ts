@@ -1,5 +1,5 @@
 import { costFor, type GenerateKind } from './costs.js'
-import { audioUrl, falWithFallback, imageUrl, videoUrl } from './fal.js'
+import { audioUrl, falSubscribe, imageUrl, resolveFalImageUrl, videoUrl } from './fal.js'
 
 type Aspect = '16:9' | '9:16' | '1:1'
 
@@ -14,17 +14,10 @@ type GenerateBody = {
   frames?: { prompt: string; seed?: number | null }[]
 }
 
-const IMAGE_MODELS = ['fal-ai/flux/schnell', 'fal-ai/flux/dev']
-const VIDEO_T2V_MODELS = [
-  'fal-ai/minimax-video',
-  'fal-ai/minimax/video-01',
-  'fal-ai/kling-video/v1.6/standard/text-to-video',
-]
-const VIDEO_I2V_MODELS = [
-  'fal-ai/minimax-video/image-to-video',
-  'fal-ai/minimax/video-01/image-to-video',
-  'fal-ai/kling-video/v1.6/standard/image-to-video',
-]
+const IMAGE_MODEL = 'fal-ai/flux/schnell'
+const VIDEO_T2V_MODEL = 'fal-ai/kling-video/v1.6/standard/text-to-video'
+const VIDEO_I2V_MODEL = 'fal-ai/kling-video/v1.6/standard/image-to-video'
+
 function json(status: number, body: Record<string, unknown>) {
   return new Response(JSON.stringify(body), {
     status,
@@ -92,20 +85,38 @@ async function generateImage(prompt: string, aspect: Aspect, seed?: number | nul
     num_images: 1,
   }
   if (typeof seed === 'number') input.seed = seed
-  const { result } = await falWithFallback(IMAGE_MODELS, input, 90000)
+  const result = await falSubscribe(IMAGE_MODEL, input, 90000)
   const url = imageUrl(result)
   if (!url) throw new Error('Fal did not return an image URL')
   return { url, seed: result.seed ?? seed ?? null }
 }
 
-async function generateVideo(prompt: string, aspect: Aspect, duration: '5s' | '10s', image?: string, seed?: number | null) {
-  const input: Record<string, unknown> = { prompt }
-  if (image) input.image_url = image
-  if (aspect) input.aspect_ratio = aspect
-  if (duration) input.duration = duration === '10s' ? '10' : '5'
-  if (typeof seed === 'number') input.seed = seed
-  const models = image ? VIDEO_I2V_MODELS : VIDEO_T2V_MODELS
-  const { result } = await falWithFallback(models, input, 240000)
+async function generateVideo(prompt: string, aspect: Aspect, image?: string) {
+  if (image) {
+    const imageUrlValue = await resolveFalImageUrl(image)
+    const result = await falSubscribe(
+      VIDEO_I2V_MODEL,
+      {
+        prompt,
+        image_url: imageUrlValue,
+        duration: '5',
+      },
+      240000,
+    )
+    const url = videoUrl(result)
+    if (!url) throw new Error('Fal did not return a video URL')
+    return { url }
+  }
+
+  const result = await falSubscribe(
+    VIDEO_T2V_MODEL,
+    {
+      prompt,
+      duration: '5',
+      aspect_ratio: aspect,
+    },
+    240000,
+  )
   const url = videoUrl(result)
   if (!url) throw new Error('Fal did not return a video URL')
   return { url }
@@ -113,14 +124,14 @@ async function generateVideo(prompt: string, aspect: Aspect, duration: '5s' | '1
 
 async function generateVoice(prompt: string) {
   try {
-    const { result } = await falWithFallback(['fal-ai/kokoro/american-english'], { prompt, voice: 'af_heart' }, 90000)
+    const result = await falSubscribe('fal-ai/kokoro/american-english', { prompt, voice: 'af_heart' }, 90000)
     const url = audioUrl(result)
     if (url) return { url }
   } catch {
     // Fall through to F5-TTS with a public reference clip.
   }
-  const { result } = await falWithFallback(
-    ['fal-ai/f5-tts'],
+  const result = await falSubscribe(
+    'fal-ai/f5-tts',
     {
       gen_text: prompt,
       ref_audio_url: 'https://storage.googleapis.com/falserverless/example_inputs/reference_audio.wav',
@@ -142,14 +153,13 @@ export async function handleGenerate(request: Request) {
     const kind = body.kind
     const prompt = body.prompt?.trim() || ''
     const aspect = body.aspect || '16:9'
-    const duration = body.duration || '5s'
     const lang = body.lang === 'en' ? 'en' : 'ru'
     if (!kind || !['image', 'video', 'voice', 'storyboard', 'animate'].includes(kind)) {
       return json(400, { error: 'Unknown generation kind' })
     }
     if (!prompt) return json(400, { error: 'Prompt is required' })
     if (kind === 'animate' && !body.imageUrl) {
-      return json(400, { error: 'Image is required to animate a frame' })
+      return json(400, { error: 'Image is required for image-to-video' })
     }
 
     const cost = costFor(kind)
@@ -176,7 +186,13 @@ export async function handleGenerate(request: Request) {
       return json(200, { kind, cost, url: audio.url, resultKind: 'audio' })
     }
 
-    const video = await generateVideo(prompt, aspect, duration, kind === 'animate' || body.imageUrl ? body.imageUrl : undefined, body.seed)
+    if (kind === 'video' && !body.imageUrl) {
+      const video = await generateVideo(prompt, aspect)
+      return json(200, { kind, cost, url: video.url, resultKind: 'video' })
+    }
+
+    if (!body.imageUrl) return json(400, { error: 'Image is required for image-to-video' })
+    const video = await generateVideo(prompt, aspect, body.imageUrl)
     return json(200, { kind, cost, url: video.url, resultKind: 'video' })
   } catch (caught) {
     const message = caught instanceof Error ? caught.message : 'Generation failed'
@@ -195,7 +211,11 @@ export async function handleDownload(request: Request) {
   }
   const allowed = parsed.hostname.endsWith('fal.media') || parsed.hostname.endsWith('fal.run') || parsed.hostname.endsWith('fal.ai')
   if (!allowed) return json(400, { error: 'Download host is not allowed' })
-  const file = await fetch(parsed)
+  let file = await fetch(parsed)
+  if (!file.ok || !file.body) {
+    await new Promise((resolve) => setTimeout(resolve, 1200))
+    file = await fetch(parsed)
+  }
   if (!file.ok || !file.body) return json(502, { error: 'Could not download the generated file' })
   return new Response(file.body, {
     status: 200,

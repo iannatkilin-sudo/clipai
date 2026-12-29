@@ -41,6 +41,9 @@ export async function requestGeneration(payload: Record<string, unknown>) {
   })
   const body = (await response.json()) as GenerateResponse
   if (!response.ok) throw new Error(body.error || 'Generation failed')
+  if (!body.url && !(body.frames && body.frames.length > 0)) {
+    throw new Error(body.error || 'Generation failed')
+  }
   return body
 }
 

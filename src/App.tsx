@@ -4,7 +4,7 @@ import { MODELS, PLANS, formatPrice, planPrice, t } from './i18n'
 import { CREDIT_COSTS, costForMode, requestGeneration } from './lib/generate'
 import { fetchProfile, spendProfileCredits } from './lib/profile'
 import { supabase } from './lib/supabase'
-import { downloadResult, samplePhotoUrl } from './media'
+import { downloadResult, samplePhotoUrl, toModelImageUrl } from './media'
 import { buildShortScript, enhancePrompt, promptLanguage } from './prompt'
 import { readGallery, readHashView, readLang, writeGallery, writeHash, writeLang } from './storage'
 import type {
@@ -732,6 +732,8 @@ function Studio({
       return null
     }
 
+    const rawImage = extra?.imageUrl || (mode === 'i2v' || kind === 'animate' ? photoUrl : undefined)
+    const imageUrl = rawImage ? await toModelImageUrl(rawImage) : undefined
     const result = await requestGeneration({
       kind,
       prompt: nextPrompt,
@@ -739,8 +741,11 @@ function Studio({
       duration,
       lang,
       seed: currentSeed(),
-      imageUrl: extra?.imageUrl || (mode === 'i2v' || kind === 'animate' ? photoUrl : undefined),
+      imageUrl,
     })
+    if (!result.url && !(result.frames && result.frames.length > 0)) {
+      throw new Error(result.error || copy.generateFail)
+    }
     await chargeAfterResult(result.cost, currentCredits)
     return result
   }
@@ -955,7 +960,7 @@ function Studio({
             </div>
             {photoUrl && (
               <>
-                <img className="photo-preview" src={photoUrl} alt={photoName || copy.sampleReady} />
+                <img className="photo-preview object-contain max-h-80 w-full bg-black/40" src={photoUrl} alt={photoName || copy.sampleReady} />
                 <p className="muted">{photoName === 'sample' ? copy.sampleReady : copy.photoReady}</p>
               </>
             )}
@@ -1059,11 +1064,11 @@ function Studio({
             ) : (
               <div className="result-frame">
                 {active.resultKind === 'video' ? (
-                  <video src={active.resultUrl || active.previewUrl} controls playsInline />
+                  <video className="object-contain max-h-80 w-full bg-black/40" src={active.resultUrl} controls playsInline />
                 ) : active.resultKind === 'audio' ? (
                   <audio src={active.resultUrl || active.previewUrl} controls />
                 ) : (
-                  <img src={active.resultUrl || active.previewUrl} alt={active.prompt} />
+                  <img className="object-contain max-h-80 w-full bg-black/40" src={active.resultUrl || active.previewUrl} alt={active.prompt} />
                 )}
               </div>
             )}
@@ -1077,7 +1082,11 @@ function Studio({
               </>
             )}
             <div className="gallery-actions">
-              <button className="btn btn-primary" onClick={() => void downloadResult(active)}>
+              <button className="btn btn-primary" onClick={() => void downloadResult(active).catch((caught) => {
+                const message = caught instanceof Error ? caught.message : String(caught)
+                setError('generate')
+                setGenerateError(message)
+              })}>
                 {active.resultKind === 'audio' ? copy.downloadAudio : active.resultKind === 'video' ? copy.downloadMp4 : copy.downloadPng}
               </button>
               <button className="btn btn-ghost" onClick={() => repeat(active)}>
@@ -1094,7 +1103,7 @@ function Studio({
             <article className="card gallery-item" key={item.id}>
               <button className="text-link" onClick={() => setActiveId(item.id)} style={{ padding: 0, width: '100%' }}>
                 {item.resultKind === 'video' ? (
-                  <video src={item.resultUrl || item.previewUrl} muted playsInline />
+                  <video className="object-contain max-h-80 w-full bg-black/40" src={item.resultUrl} muted playsInline />
                 ) : item.resultKind === 'audio' ? (
                   <div className="audio-thumb">{copy.modeVoice}</div>
                 ) : (
@@ -1103,7 +1112,11 @@ function Studio({
               </button>
               <p className="muted">{item.prompt}</p>
               <div className="gallery-actions">
-                <button className="btn btn-ghost" onClick={() => void downloadResult(item)}>
+                <button className="btn btn-ghost" onClick={() => void downloadResult(item).catch((caught) => {
+                  const message = caught instanceof Error ? caught.message : String(caught)
+                  setError('generate')
+                  setGenerateError(message)
+                })}>
                   {item.resultKind === 'audio' ? copy.downloadAudio : item.resultKind === 'video' ? copy.downloadMp4 : copy.downloadPng}
                 </button>
                 <button className="btn btn-ghost" onClick={() => repeat(item)}>
