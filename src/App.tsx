@@ -1,17 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { AuthModal } from './AuthModal'
 import { MODELS, PLANS, formatPrice, planPrice, t } from './i18n'
+import { fetchProfile, spendProfileCredits } from './lib/profile'
+import { supabase } from './lib/supabase'
 import { downloadResult, renderPreview, samplePhotoUrl } from './media'
 import { buildShortScript, enhancePrompt, promptLanguage } from './prompt'
-import {
-  readCredits,
-  readGallery,
-  readHashView,
-  readLang,
-  writeCredits,
-  writeGallery,
-  writeHash,
-  writeLang,
-} from './storage'
+import { readGallery, readHashView, readLang, writeGallery, writeHash, writeLang } from './storage'
 import type {
   Aspect,
   BillPeriod,
@@ -43,7 +37,7 @@ function sceneStep(progress: number) {
 
 export default function App() {
   const [lang, setLang] = useState<Lang>(() => readLang())
-  const [credits, setCredits] = useState(() => readCredits())
+  const [credits, setCredits] = useState(0)
   const [view, setView] = useState<View>(() => readHashView().view)
   const [menuOpen, setMenuOpen] = useState(false)
   const [heroPrompt, setHeroPrompt] = useState('')
@@ -53,7 +47,62 @@ export default function App() {
   const [period, setPeriod] = useState<BillPeriod>('yearly')
   const [payPlan, setPayPlan] = useState<PlanId | null>(null)
   const [studioPrompt, setStudioPrompt] = useState('')
+  const [userId, setUserId] = useState<string | null>(null)
+  const [userEmail, setUserEmail] = useState('')
+  const [authReady, setAuthReady] = useState(false)
+  const [authOpen, setAuthOpen] = useState(false)
+  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin')
+  const [profileError, setProfileError] = useState('')
   const copy = t(lang)
+
+  const openAuth = (mode: 'signin' | 'signup' = 'signin') => {
+    setAuthMode(mode)
+    setAuthOpen(true)
+    setMenuOpen(false)
+  }
+
+  useEffect(() => {
+    let active = true
+
+    const applySession = async (nextUserId: string | null, email: string) => {
+      if (!active) return
+      setUserId(nextUserId)
+      setUserEmail(email)
+      if (!nextUserId) {
+        setCredits(0)
+        setProfileError('')
+        setAuthReady(true)
+        return
+      }
+      setProfileError('')
+      try {
+        const profile = await fetchProfile(nextUserId, email)
+        if (!active) return
+        setCredits(profile.credits)
+        if (profile.email) setUserEmail(profile.email)
+      } catch {
+        if (!active) return
+        setCredits(0)
+        setProfileError(t(lang).authProfileError)
+      }
+      if (active) setAuthReady(true)
+    }
+
+    void supabase.auth.getSession().then(({ data }) => {
+      const user = data.session?.user
+      void applySession(user?.id ?? null, user?.email ?? '')
+    })
+
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+      const user = session?.user
+      void applySession(user?.id ?? null, user?.email ?? '')
+    })
+
+    return () => {
+      active = false
+      data.subscription.unsubscribe()
+    }
+  }, [lang])
 
   useEffect(() => {
     const copy = t(lang)
@@ -136,7 +185,26 @@ export default function App() {
                 {copy.langRu}
               </button>
             </div>
-            <span className="credit-badge">{copy.creditBadge(credits)}</span>
+            {userId ? (
+              <>
+                <span className="user-email" title={userEmail}>
+                  {userEmail}
+                </span>
+                <span className="credit-badge">{copy.creditBadge(credits)}</span>
+                <button
+                  className="btn btn-ghost sign-out"
+                  onClick={() => {
+                    void supabase.auth.signOut()
+                  }}
+                >
+                  {copy.authSignOut}
+                </button>
+              </>
+            ) : (
+              <button className="btn btn-ghost auth-open" onClick={() => openAuth('signin')}>
+                {copy.authOpen}
+              </button>
+            )}
             <button className="btn btn-primary start-free" onClick={() => openStudio()}>
               {copy.startFree}
             </button>
@@ -164,6 +232,21 @@ export default function App() {
             <button className="btn btn-ghost" onClick={() => go('studio')}>
               {copy.navStudio}
             </button>
+            {userId ? (
+              <button
+                className="btn btn-ghost"
+                onClick={() => {
+                  void supabase.auth.signOut()
+                  setMenuOpen(false)
+                }}
+              >
+                {copy.authSignOut}
+              </button>
+            ) : (
+              <button className="btn btn-ghost" onClick={() => openAuth('signup')}>
+                {copy.authOpen}
+              </button>
+            )}
             <button className="btn btn-primary" onClick={() => openStudio()}>
               {copy.startFree}
             </button>
@@ -197,6 +280,10 @@ export default function App() {
             setCredits={setCredits}
             prompt={studioPrompt}
             setPrompt={setStudioPrompt}
+            userId={userId}
+            authReady={authReady}
+            profileError={profileError}
+            onRequireAuth={() => openAuth('signup')}
           />
         )}
         {(view === 'privacy' || view === 'terms') && <Legal lang={lang} kind={view} onBack={() => go('landing')} />}
@@ -227,6 +314,14 @@ export default function App() {
 
       {payPlan && (
         <PayModal lang={lang} planId={payPlan} billing={billing} period={period} onClose={() => setPayPlan(null)} />
+      )}
+      {authOpen && (
+        <AuthModal
+          lang={lang}
+          initialMode={authMode}
+          onClose={() => setAuthOpen(false)}
+          onAuthed={() => setAuthOpen(false)}
+        />
       )}
     </div>
   )
@@ -452,12 +547,20 @@ function Studio({
   setCredits,
   prompt,
   setPrompt,
+  userId,
+  authReady,
+  profileError,
+  onRequireAuth,
 }: {
   lang: Lang
   credits: number
   setCredits: (value: number | ((current: number) => number)) => void
   prompt: string
   setPrompt: (value: string) => void
+  userId: string | null
+  authReady: boolean
+  profileError: string
+  onRequireAuth: () => void
 }) {
   const copy = t(lang)
   const [mode, setMode] = useState<StudioMode>('short')
@@ -469,7 +572,7 @@ function Studio({
   const [photoName, setPhotoName] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState(0)
-  const [error, setError] = useState<'prompt' | 'photo' | 'credits' | 'enhance' | ''>('')
+  const [error, setError] = useState<'prompt' | 'photo' | 'credits' | 'enhance' | 'spend' | ''>('')
   const [enhanceNote, setEnhanceNote] = useState('')
   const [gallery, setGallery] = useState<GalleryItem[]>(() => readGallery())
   const [activeId, setActiveId] = useState<string | null>(gallery[0]?.id ?? null)
@@ -536,8 +639,21 @@ function Studio({
       setError('photo')
       return
     }
+    if (!userId) {
+      onRequireAuth()
+      return
+    }
     if (credits < GENERATE_COST) {
       setError('credits')
+      return
+    }
+
+    try {
+      const profile = await spendProfileCredits(userId, GENERATE_COST, credits)
+      setCredits(profile.credits)
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : ''
+      setError(message === 'insufficient' ? 'credits' : 'spend')
       return
     }
 
@@ -574,11 +690,8 @@ function Studio({
       script,
     }
     const nextGallery = [item, ...gallery].slice(0, 12)
-    const nextCredits = credits - GENERATE_COST
     setGallery(nextGallery)
     writeGallery(nextGallery)
-    setCredits(nextCredits)
-    writeCredits(nextCredits)
     setActiveId(item.id)
     setProgress(100)
     setBusy(false)
@@ -691,10 +804,16 @@ function Studio({
         {error === 'enhance' && <div className="alert">{copy.enhanceNeed}</div>}
         {error === 'prompt' && <div className="alert">{copy.needPrompt}</div>}
         {error === 'photo' && <div className="alert">{copy.needPhoto}</div>}
-        {(error === 'credits' || (credits < GENERATE_COST && !error)) && (
+        {profileError && <div className="alert">{profileError}</div>}
+        {error === 'spend' && <div className="alert">{copy.authSpendError}</div>}
+        {(error === 'credits' || (Boolean(userId) && credits < GENERATE_COST && !error)) && (
           <div className="alert">{copy.insufficient}</div>
         )}
-        <button className="btn btn-primary" disabled={busy || credits < GENERATE_COST} onClick={() => void generate()}>
+        <button
+          className="btn btn-primary"
+          disabled={busy || !authReady || (Boolean(userId) && credits < GENERATE_COST)}
+          onClick={() => void generate()}
+        >
           {busy ? copy.generating : copy.generate}
         </button>
       </section>

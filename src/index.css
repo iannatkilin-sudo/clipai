@@ -179,6 +179,21 @@ h3,
   white-space: nowrap;
 }
 
+.user-email {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.auth-open,
+.sign-out {
+  white-space: nowrap;
+}
+
 .btn {
   border: 0;
   border-radius: 999px;
@@ -844,6 +859,31 @@ main {
   padding: 20px;
 }
 
+.auth-modal {
+  display: grid;
+  gap: 12px;
+}
+
+.auth-bonus {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(6, 182, 212, 0.18), rgba(16, 185, 129, 0.16));
+  border: 1px solid var(--line);
+  color: #cffafe;
+  font-weight: 700;
+}
+
+.auth-form {
+  display: grid;
+  gap: 4px;
+}
+
+.auth-form .btn,
+.auth-modal > .btn-ghost {
+  width: 100%;
+}
+
 .tabs {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -922,8 +962,15 @@ main {
   }
 
   .nav,
-  .header-actions .start-free {
+  .header-actions .start-free,
+  .header-actions .user-email,
+  .header-actions .sign-out {
     display: none;
+  }
+
+  .header-actions .auth-open,
+  .header-actions .credit-badge {
+    padding-inline: 10px;
   }
 
   .menu-toggle {
