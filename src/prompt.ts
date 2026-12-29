@@ -9,8 +9,16 @@ export function promptLanguage(text: string, fallback: Lang): Lang {
   return fallback
 }
 
-export function enhancePrompt(idea: string, lang: Lang): string {
+const PHOTO_VIDEO_GUARD =
+  'Strictly preserve exact facial identity, original lighting and natural colors from the source photo, subtle realistic motion, static camera'
+
+export function enhancePrompt(idea: string, lang: Lang, mode?: string): string {
   const clean = idea.trim().replace(/\s+/g, ' ')
+  if (mode === 'i2v') {
+    if (!clean) return PHOTO_VIDEO_GUARD
+    if (clean.includes(PHOTO_VIDEO_GUARD)) return clean
+    return `${clean}. ${PHOTO_VIDEO_GUARD}`
+  }
   const seed = clean || (lang === 'ru' ? 'короткий кинематографичный ролик' : 'a short cinematic clip')
   if (lang === 'ru') {
     return `${capitalize(seed)}. Кинематографичная съёмка: медленный наезд камеры на объектив 35 мм, малая глубина резкости и плавное движение. Мягкий контровой свет, тёплый практический свет в кадре, лёгкая дымка и объёмные лучи. Высокая детализация, естественные тени и цветокоррекция современного рекламного ролика.`

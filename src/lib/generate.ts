@@ -20,7 +20,7 @@ export type GenerateResponse = {
   cost: number
   url?: string
   seed?: number | null
-  status?: 'IN_QUEUE' | 'IN_PROGRESS' | 'COMPLETED'
+  status?: 'IN_QUEUE' | 'IN_PROGRESS' | 'COMPLETED' | 'ERROR'
   request_id?: string
   model?: string
   status_url?: string
@@ -86,7 +86,7 @@ export async function requestGeneration(payload: Record<string, unknown>, onQueu
 
   if (
     isVideo &&
-    (body.status === 'IN_QUEUE' || body.status === 'IN_PROGRESS') &&
+    (String(body.status || '').toUpperCase() === 'IN_QUEUE' || String(body.status || '').toUpperCase() === 'IN_PROGRESS') &&
     body.request_id &&
     body.model &&
     body.status_url &&
@@ -107,9 +107,11 @@ export async function requestGeneration(payload: Record<string, unknown>, onQueu
         },
         token,
       )
-      if (body.status === 'COMPLETED' && body.url) return body
+      const pollStatus = String(body.status || '').toUpperCase()
+      if (pollStatus === 'COMPLETED' && body.url) return body
+      if (pollStatus === 'ERROR') throw new Error(body.error || body.detail || 'Generation failed')
       if (
-        (body.status === 'IN_QUEUE' || body.status === 'IN_PROGRESS') &&
+        (pollStatus === 'IN_QUEUE' || pollStatus === 'IN_PROGRESS') &&
         body.request_id &&
         body.model &&
         body.status_url &&

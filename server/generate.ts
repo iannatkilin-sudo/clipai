@@ -3,11 +3,11 @@ import {
   audioUrl,
   falErrorDetail,
   fallbackQueueUrls,
-  falQueueResult,
-  falQueueStatus,
+  falQueueGet,
   falSubmit,
   falSubscribe,
   imageUrl,
+  parseFalJson,
   resolveFalImageUrl,
   videoUrl,
 } from './fal.js'
@@ -279,25 +279,52 @@ export async function handleGenerate(request: Request) {
       if (!QUEUE_MODELS.has(falModel)) return json(400, { error: 'Unknown Fal model' })
       if (!statusUrl || !responseUrl) return json(400, { error: 'status_url and response_url are required' })
 
-      const status = await falQueueStatus(statusUrl)
-      const state = String(status.status || '')
-      if (state === 'FAILED' || state === 'CANCELLED') {
-        throw new Error(falErrorDetail(status, `Fal generation failed for ${falModel}`))
+      const statusRes = await falQueueGet(statusUrl)
+      if (!statusRes.ok) {
+        return json(200, { kind, cost, status: 'ERROR', error: statusRes.text, resultKind: 'video' })
       }
-      if (state !== 'COMPLETED') {
+      const statusData = parseFalJson(statusRes.text)
+      const st = String(statusData.status || '').toUpperCase()
+      if (st === 'FAILED' || st === 'CANCELLED' || st === 'ERROR') {
+        return json(200, {
+          kind,
+          cost,
+          status: 'ERROR',
+          error: falErrorDetail(statusData, statusRes.text || `Fal generation failed for ${falModel}`),
+          resultKind: 'video',
+        })
+      }
+      if (st !== 'COMPLETED') {
         return json(200, queuePayload(kind, cost, { request_id: requestId, model: falModel, status_url: statusUrl, response_url: responseUrl }))
       }
 
-      const result = await falQueueResult(responseUrl)
+      const resultRes = await falQueueGet(responseUrl)
+      if (!resultRes.ok) {
+        return json(200, { kind, cost, status: 'ERROR', error: resultRes.text, resultKind: 'video' })
+      }
+      const result = parseFalJson(resultRes.text)
       if (falModel === 'fal-ai/codeformer') {
-        const restored = imageUrl(result)
-        if (!restored) throw new Error('Fal did not return a restored face image')
+        const restored = imageUrl(result as { images?: { url?: string }[]; image?: { url?: string } })
+        if (!restored) {
+          return json(200, { kind, cost, status: 'ERROR', error: 'Fal did not return a restored face image', resultKind: 'video' })
+        }
         const queued = await submitVideoJob(prompt, aspect, selectedVideoModel, seconds, restored)
         return json(200, queuePayload(kind, cost, queued))
       }
 
-      const url = videoUrl(result)
-      if (!url) throw new Error('Fal did not return a video URL')
+      const video = result.video as { url?: string } | string | undefined
+      const data = result.data as { video?: { url?: string } | string } | undefined
+      const output = result.output as { video?: { url?: string } | string } | undefined
+      const videos = result.videos as { url?: string }[] | undefined
+      const url =
+        (video && typeof video === 'object' ? video.url : '') ||
+        (data?.video && typeof data.video === 'object' ? data.video.url : '') ||
+        (output?.video && typeof output.video === 'object' ? output.video.url : '') ||
+        videos?.[0]?.url ||
+        videoUrl(result as Parameters<typeof videoUrl>[0])
+      if (!url) {
+        return json(200, { kind, cost, status: 'ERROR', error: 'Fal did not return a video URL', resultKind: 'video' })
+      }
       return json(200, { kind, cost, status: 'COMPLETED', url, resultKind: 'video' })
     }
 

@@ -703,7 +703,7 @@ function Studio({
       setEnhanceNote('')
       return
     }
-    setPrompt(enhancePrompt(prompt, promptLanguage(prompt, lang)))
+    setPrompt(enhancePrompt(prompt, promptLanguage(prompt, lang), mode))
     setError('')
     setEnhanceNote(copy.enhancedNote)
   }

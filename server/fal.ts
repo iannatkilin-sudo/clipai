@@ -6,6 +6,7 @@ type FalResult = {
   images?: FalFile[]
   image?: FalFile
   video?: FalFile | string
+  videos?: FalFile[]
   output?: { video?: FalFile | string; url?: string }
   data?: { video?: FalFile | string; url?: string }
   url?: string
@@ -32,12 +33,6 @@ function authHeaders() {
   return {
     Authorization: `Key ${falKey()}`,
     'Content-Type': 'application/json',
-  }
-}
-
-function queueAuthHeaders() {
-  return {
-    Authorization: `Key ${falKey()}`,
   }
 }
 
@@ -119,26 +114,23 @@ export async function falSubmit(model: string, input: Record<string, unknown>) {
   }
 }
 
-export async function falQueueStatus(statusUrl: string) {
-  const response = await fetch(assertFalQueueUrl(statusUrl), {
-    headers: queueAuthHeaders(),
+export async function falQueueGet(url: string) {
+  const response = await fetch(assertFalQueueUrl(url), {
+    method: 'GET',
+    headers: {
+      Authorization: `Key ${falKey()}`,
+    },
   })
-  const payload = await readJson(response)
-  if (!response.ok) {
-    throw new Error(errorMessage(payload, `Fal queue returned ${response.status}`))
-  }
-  return payload
+  const text = await response.text()
+  return { ok: response.ok, status: response.status, text }
 }
 
-export async function falQueueResult(responseUrl: string) {
-  const response = await fetch(assertFalQueueUrl(responseUrl), {
-    headers: queueAuthHeaders(),
-  })
-  const payload = (await readJson(response)) as FalResult & Record<string, unknown>
-  if (!response.ok) {
-    throw new Error(errorMessage(payload, `Fal result failed with ${response.status}`))
+export function parseFalJson(text: string) {
+  try {
+    return text ? (JSON.parse(text) as Record<string, unknown>) : {}
+  } catch {
+    return { error: text || 'Fal returned an empty response' }
   }
-  return payload
 }
 
 export async function falSubscribe(model: string, input: Record<string, unknown>, timeoutMs = 240000) {
@@ -234,10 +226,17 @@ function fileUrl(value: FalFile | string | undefined) {
 
 export function videoUrl(result: FalResult) {
   const nested = result.data
+  const video = result.video
+  const dataVideo = nested?.video
+  const outputVideo = result.output?.video
   return (
-    fileUrl(result.video) ||
-    fileUrl(nested?.video) ||
-    fileUrl(result.output?.video) ||
+    (video && typeof video === 'object' ? video.url || '' : '') ||
+    (dataVideo && typeof dataVideo === 'object' ? dataVideo.url || '' : '') ||
+    (outputVideo && typeof outputVideo === 'object' ? outputVideo.url || '' : '') ||
+    result.videos?.[0]?.url ||
+    fileUrl(video) ||
+    fileUrl(dataVideo) ||
+    fileUrl(outputVideo) ||
     (typeof result.output?.url === 'string' ? result.output.url : '') ||
     (typeof nested?.url === 'string' ? nested.url : '') ||
     (typeof result.url === 'string' ? result.url : '')

@@ -11,6 +11,8 @@ export const maxDuration = 300
 // Duration comes from the client. Kling and Hailuo receive "5" or "10".
 // Video jobs use Fal queue submit + status polling so each Vercel request stays short.
 // Status polling uses Fal's status_url and response_url. If they are missing, the base model queue URL is used.
+// action === "status" always GETs status_url with Authorization: Key FAL_KEY and no body.
+// A non-200 status response returns { status: "ERROR", error }. COMPLETED then GETs response_url and returns the video URL.
 // Auth uses process.env.FAL_KEY inside the shared handler.
 export async function POST(request: Request) {
   return handleGenerate(request)
