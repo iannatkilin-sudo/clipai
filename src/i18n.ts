@@ -75,7 +75,9 @@ const ru = {
   modelFlux: 'Flux Pro',
   modelVoice: 'ElevenLabs Voice',
   modelKlingPro: 'Kling Pro — Максимум сходства лица',
-  modelLivePortrait: 'LivePortrait — Бережная мимика портрета (3 кредита)',
+  modelLivePortrait: 'Бережное оживление портрета — LivePortrait (4 кредита)',
+  modelHailuo: 'Оптимальное видео — Hailuo 02 Standard (8 кредитов)',
+  modelKlingProVip: 'VIP Кино-качество — Kling Pro (30 кредитов)',
   modelSeedance: 'Seedance 2.0 — Лидер сходства лица (25 кредитов)',
   modelKlingV3: 'Kling v3 Pro — Эталон физики и мимики (20 кредитов)',
   modelVeoFast: 'Veo 3.1 Fast — Живая камера и естественный свет (18 кредитов)',
@@ -84,7 +86,9 @@ const ru = {
   modelFluxBody: 'Чистые изображения с высокой детализацией.',
   modelVoiceBody: 'Естественная речь для роликов и презентаций.',
   modelKlingProBody: 'Жёстко сохраняет внешность с фото: те же черты лица, без подмены человека.',
-  modelLivePortraitBody: 'Точная естественная мимика, моргание и лёгкий поворот головы без перерисовки лица.',
+  modelLivePortraitBody: 'Идеально сохраняет лицо с фото: мимика без перерисовки и без смены внешности.',
+  modelHailuoBody: 'Хорошее качество ролика за минимальную цену, с сохранением исходного кадра.',
+  modelKlingProVipBody: 'Кинематографичное движение и детальная картинка для VIP-роликов.',
   modelSeedanceBody: 'Максимально сохраняет лицо и внешность человека с исходного фото.',
   modelKlingV3Body: 'Точная физика движения и естественная мимика без подмены черт лица.',
   modelVeoFastBody: 'Живая камера, естественный свет и мягкое движение в кадре.',
@@ -144,7 +148,7 @@ const ru = {
   seedLockHint: 'Один seed сохраняет персонажа и цветовую гамму во всех сценах.',
   storyboardHint: 'Сначала появятся 3 реальных кадра. Любой кадр можно перегенерировать, затем оживить в видео.',
   regenerateFrame: 'Перегенерировать кадр (−2)',
-  animateFrame: 'Оживить кадр в видео (−20)',
+  animateFrame: 'Оживить кадр в видео (−4)',
   downloadAudio: 'Скачать аудио',
   resultReady: 'Готовый результат',
   generateFail: 'Не удалось выполнить генерацию.',
@@ -280,7 +284,9 @@ const en: typeof ru = {
   modelFlux: 'Flux Pro',
   modelVoice: 'ElevenLabs Voice',
   modelKlingPro: 'Kling Pro — Maximum face likeness',
-  modelLivePortrait: 'LivePortrait — Gentle portrait motion (3 credits)',
+  modelLivePortrait: 'Gentle portrait animation — LivePortrait (4 credits)',
+  modelHailuo: 'Optimal video — Hailuo 02 Standard (8 credits)',
+  modelKlingProVip: 'VIP cinema quality — Kling Pro (30 credits)',
   modelSeedance: 'Seedance 2.0 — Face likeness leader (25 credits)',
   modelKlingV3: 'Kling v3 Pro — Physics and expression standard (20 credits)',
   modelVeoFast: 'Veo 3.1 Fast — Live camera and natural light (18 credits)',
@@ -289,7 +295,9 @@ const en: typeof ru = {
   modelFluxBody: 'Clean stills with high detail.',
   modelVoiceBody: 'Natural speech for clips and presentations.',
   modelKlingProBody: 'Keeps the person from the photo: the same facial features, without swapping identity.',
-  modelLivePortraitBody: 'Natural blinking, expression, and a slight head turn without redrawing the face.',
+  modelLivePortraitBody: 'Keeps the face from the photo: natural motion without redrawing or changing identity.',
+  modelHailuoBody: 'Strong clip quality at a low credit cost, while keeping the source frame.',
+  modelKlingProVipBody: 'Cinematic motion and detailed picture for VIP clips.',
   modelSeedanceBody: 'Keeps the face and likeness of the person from the source photo as closely as possible.',
   modelKlingV3Body: 'Precise motion physics and natural expression without swapping facial features.',
   modelVeoFastBody: 'Live camera movement, natural light, and soft motion in the frame.',
@@ -349,7 +357,7 @@ const en: typeof ru = {
   seedLockHint: 'One seed keeps the character and color grade consistent across scenes.',
   storyboardHint: 'You first get 3 real frames. Any frame can be regenerated, then animated into video.',
   regenerateFrame: 'Regenerate frame (−2)',
-  animateFrame: 'Animate frame to video (−20)',
+  animateFrame: 'Animate frame to video (−4)',
   downloadAudio: 'Download audio',
   resultReady: 'Finished result',
   generateFail: 'Generation failed.',
@@ -426,15 +434,15 @@ export function t(lang: Lang) {
 
 export const MODELS: {
   id: ModelId
-  nameKey: 'modelKling' | 'modelVeo' | 'modelFlux' | 'modelVoice' | 'modelKlingPro' | 'modelLivePortrait' | 'modelSeedance' | 'modelKlingV3' | 'modelVeoFast'
-  bodyKey: 'modelKlingBody' | 'modelVeoBody' | 'modelFluxBody' | 'modelVoiceBody' | 'modelKlingProBody' | 'modelLivePortraitBody' | 'modelSeedanceBody' | 'modelKlingV3Body' | 'modelVeoFastBody'
+  nameKey: 'modelKling' | 'modelVeo' | 'modelFlux' | 'modelVoice' | 'modelKlingPro' | 'modelLivePortrait' | 'modelHailuo' | 'modelKlingProVip' | 'modelSeedance' | 'modelKlingV3' | 'modelVeoFast'
+  bodyKey: 'modelKlingBody' | 'modelVeoBody' | 'modelFluxBody' | 'modelVoiceBody' | 'modelKlingProBody' | 'modelLivePortraitBody' | 'modelHailuoBody' | 'modelKlingProVipBody' | 'modelSeedanceBody' | 'modelKlingV3Body' | 'modelVeoFastBody'
   speed: 'speedFast' | 'speedBalanced' | 'speedStudio'
   cost: number
   modes: StudioMode[]
 }[] = [
-  { id: 'seedance', nameKey: 'modelSeedance', bodyKey: 'modelSeedanceBody', speed: 'speedStudio', cost: 25, modes: ['short', 't2v', 'i2v'] },
-  { id: 'kling-v3', nameKey: 'modelKlingV3', bodyKey: 'modelKlingV3Body', speed: 'speedBalanced', cost: 20, modes: ['short', 't2v', 'i2v'] },
-  { id: 'veo-fast', nameKey: 'modelVeoFast', bodyKey: 'modelVeoFastBody', speed: 'speedFast', cost: 18, modes: ['short', 't2v', 'i2v'] },
+  { id: 'live-portrait', nameKey: 'modelLivePortrait', bodyKey: 'modelLivePortraitBody', speed: 'speedFast', cost: 4, modes: ['i2v'] },
+  { id: 'hailuo', nameKey: 'modelHailuo', bodyKey: 'modelHailuoBody', speed: 'speedBalanced', cost: 8, modes: ['short', 't2v', 'i2v'] },
+  { id: 'kling-pro', nameKey: 'modelKlingProVip', bodyKey: 'modelKlingProVipBody', speed: 'speedStudio', cost: 30, modes: ['short', 't2v', 'i2v'] },
   { id: 'flux', nameKey: 'modelFlux', bodyKey: 'modelFluxBody', speed: 'speedBalanced', cost: 2, modes: ['t2i', 'storyboard'] },
   { id: 'eleven', nameKey: 'modelVoice', bodyKey: 'modelVoiceBody', speed: 'speedFast', cost: 3, modes: ['voice'] },
 ]

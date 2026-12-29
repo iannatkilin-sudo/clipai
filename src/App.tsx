@@ -643,6 +643,7 @@ function Studio({
 
   const changeMode = (next: StudioMode) => {
     setMode(next)
+    setModel(modelsFor(next)[0].id)
     if (next === 'short' || next === 'storyboard') setAspect('9:16')
     setError('')
     setGenerateError('')
@@ -711,7 +712,7 @@ function Studio({
   const runGenerate = async (kind: 'image' | 'video' | 'voice' | 'storyboard' | 'animate', extra?: { imageUrl?: string; prompt?: string }) => {
     const nextPrompt = (extra?.prompt ?? prompt).trim()
     const selectedModel =
-      kind === 'animate' && model !== 'seedance' && model !== 'kling-v3' && model !== 'veo-fast' ? 'seedance' : model
+      kind === 'animate' && model !== 'live-portrait' && model !== 'hailuo' && model !== 'kling-pro' ? 'live-portrait' : model
     if (!nextPrompt) {
       setError('prompt')
       return null
@@ -1027,7 +1028,11 @@ function Studio({
         {error === 'photo' && <div className="alert">{copy.needPhoto}</div>}
         {profileError && <div className="alert">{profileError}</div>}
         {error === 'spend' && <div className="alert">{spendError || copy.authSpendError}</div>}
-        {error === 'generate' && <div className="alert">{generateError || copy.generateFail}</div>}
+        {error === 'generate' && (
+          <div className="alert alert-error" role="alert">
+            {generateError || copy.generateFail}
+          </div>
+        )}
         {(error === 'credits' || (Boolean(userId) && credits < generateCost && !error)) && (
           <div className="alert">{copy.insufficient(generateCost)}</div>
         )}

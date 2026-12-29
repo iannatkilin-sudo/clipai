@@ -3,7 +3,9 @@ export const CREDIT_COSTS = {
   video: 20,
   voice: 3,
   storyboard: 4,
-  livePortrait: 3,
+  livePortrait: 4,
+  hailuo: 8,
+  klingPro: 30,
   seedance: 25,
   klingV3: 20,
   veoFast: 18,
@@ -16,8 +18,7 @@ export function costFor(kind: GenerateKind, model?: string) {
   if (kind === 'voice') return CREDIT_COSTS.voice
   if (kind === 'storyboard') return CREDIT_COSTS.storyboard
   if ((kind === 'video' || kind === 'animate') && model === 'live-portrait') return CREDIT_COSTS.livePortrait
-  if (model === 'seedance') return CREDIT_COSTS.seedance
-  if (model === 'kling-v3' || model === 'kling-pro') return CREDIT_COSTS.klingV3
-  if (model === 'veo-fast' || model === 'veo') return CREDIT_COSTS.veoFast
-  return CREDIT_COSTS.video
+  if (model === 'hailuo' || model === 'seedance' || model === 'veo-fast' || model === 'veo') return CREDIT_COSTS.hailuo
+  if (model === 'kling-pro' || model === 'kling-v3' || model === 'kling') return CREDIT_COSTS.klingPro
+  return CREDIT_COSTS.hailuo
 }

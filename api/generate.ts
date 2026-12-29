@@ -4,9 +4,10 @@ export const maxDuration = 300
 
 // Vercel serverless entry for Fal.ai generation.
 // Image / storyboard: fal-ai/flux/schnell
-// Text → video: bytedance/seedance-2.0/text-to-video, fal-ai/kling-video/v3/pro/text-to-video, fal-ai/veo3.1/fast
-// Photo → video: bytedance/seedance-2.0/image-to-video, fal-ai/kling-video/v3/pro/image-to-video, fal-ai/veo3.1/fast/image-to-video
+// Text → video: fal-ai/minimax/hailuo-02/standard/text-to-video, fal-ai/kling-video/v2.1/pro/text-to-video
+// Photo → video: fal-ai/live-portrait, fal-ai/minimax/hailuo-02/standard/image-to-video, fal-ai/kling-video/v2.1/pro/image-to-video
 // Face Restore: fal-ai/codeformer
+// Video audio is disabled with generate_audio: false
 // Auth uses process.env.FAL_KEY inside the shared handler.
 export async function POST(request: Request) {
   return handleGenerate(request)

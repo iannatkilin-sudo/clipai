@@ -18,19 +18,15 @@ type GenerateBody = {
 
 const IMAGE_MODEL = 'fal-ai/flux/schnell'
 const FACE_RESTORE_MODELS = ['fal-ai/codeformer']
-const SEEDANCE_I2V_MODELS = [
-  'bytedance/seedance-2.0/image-to-video',
-  'fal-ai/bytedance/seedance/v1/pro/image-to-video',
-  'fal-ai/bytedance/seedance/v1/lite/image-to-video',
-]
-const SEEDANCE_T2V_MODELS = ['bytedance/seedance-2.0/text-to-video', 'fal-ai/bytedance/seedance/v1/pro/text-to-video']
-const KLING_V3_I2V_MODEL = 'fal-ai/kling-video/v3/pro/image-to-video'
-const KLING_V21_I2V_MODEL = 'fal-ai/kling-video/v2.1/pro/image-to-video'
-const KLING_V3_T2V_MODEL = 'fal-ai/kling-video/v3/pro/text-to-video'
-const VEO_I2V_MODELS = ['fal-ai/veo3.1/fast/image-to-video', 'fal-ai/veo3/fast/image-to-video']
-const VEO_T2V_MODELS = ['fal-ai/veo3.1/fast', 'fal-ai/veo3/fast']
+const LIVE_PORTRAIT_MODEL = 'fal-ai/live-portrait'
+const LIVE_PORTRAIT_DRIVER = 'https://storage.googleapis.com/falserverless/model_tests/live-portrait/liveportrait-example.mp4'
+const HAILUO_I2V_MODEL = 'fal-ai/minimax/hailuo-02/standard/image-to-video'
+const HAILUO_T2V_MODEL = 'fal-ai/minimax/hailuo-02/standard/text-to-video'
+const KLING_PRO_I2V_MODEL = 'fal-ai/kling-video/v2.1/pro/image-to-video'
+const KLING_PRO_T2V_MODELS = ['fal-ai/kling-video/v2.1/pro/text-to-video', 'fal-ai/kling-video/v2.1/master/text-to-video']
 const FACE_NEGATIVE_PROMPT =
   'different person, face swap, altered facial features, morphing, distorted eyes, unnatural teeth, deformed hands, blurry face'
+const SILENT_VIDEO = { generate_audio: false }
 
 function json(status: number, body: Record<string, unknown>) {
   return new Response(JSON.stringify(body), {
@@ -105,10 +101,11 @@ async function generateImage(prompt: string, aspect: Aspect, seed?: number | nul
   return { url, seed: result.seed ?? seed ?? null }
 }
 
-function videoModel(model?: string) {
-  if (model === 'kling-v3' || model === 'kling-pro' || model === 'kling') return 'kling-v3'
-  if (model === 'veo-fast' || model === 'veo') return 'veo-fast'
-  return 'seedance'
+function videoModel(model?: string, imageToVideo = false) {
+  if (imageToVideo && (model === 'live-portrait' || !model)) return 'live-portrait'
+  if (model === 'kling-pro' || model === 'kling-v3' || model === 'kling') return 'kling-pro'
+  if (model === 'live-portrait') return 'hailuo'
+  return 'hailuo'
 }
 
 async function restoreFace(imageUrlValue: string) {
@@ -127,54 +124,54 @@ async function restoreFace(imageUrlValue: string) {
   return url
 }
 
+async function generateHailuo(model: string, input: Record<string, unknown>) {
+  try {
+    const result = await falSubscribe(model, { ...input, duration: '5', ...SILENT_VIDEO }, 240000)
+    const url = videoUrl(result)
+    if (!url) throw new Error('Fal did not return a video URL')
+    return { url }
+  } catch {
+    const result = await falSubscribe(model, { ...input, duration: '6', ...SILENT_VIDEO }, 240000)
+    const url = videoUrl(result)
+    if (!url) throw new Error('Fal did not return a video URL')
+    return { url }
+  }
+}
+
 async function generatePortrait(prompt: string, image: string, model?: string, faceRestore?: boolean) {
   let imageUrlValue = await resolveFalImageUrl(image)
   if (faceRestore) imageUrlValue = await restoreFace(imageUrlValue)
   const motionPrompt = prompt || 'Keep the same person and facial features, with a gentle natural blink and a slight head turn.'
-  const selected = videoModel(model)
+  const selected = videoModel(model, true)
 
-  if (selected === 'kling-v3') {
-    try {
-      const result = await falSubscribe(
-        KLING_V3_I2V_MODEL,
-        {
-          prompt: motionPrompt,
-          start_image_url: imageUrlValue,
-          duration: '5',
-          cfg_scale: 0.9,
-          negative_prompt: FACE_NEGATIVE_PROMPT,
-        },
-        240000,
-      )
-      const url = videoUrl(result)
-      if (!url) throw new Error('Fal did not return a video URL')
-      return { url }
-    } catch {
-      const result = await falSubscribe(
-        KLING_V21_I2V_MODEL,
-        {
-          prompt: motionPrompt,
-          image_url: imageUrlValue,
-          duration: '5',
-          cfg_scale: 0.9,
-          negative_prompt: FACE_NEGATIVE_PROMPT,
-        },
-        240000,
-      )
-      const url = videoUrl(result)
-      if (!url) throw new Error('Fal did not return a video URL')
-      return { url }
-    }
+  if (selected === 'live-portrait') {
+    const result = await falSubscribe(
+      LIVE_PORTRAIT_MODEL,
+      {
+        image_url: imageUrlValue,
+        video_url: LIVE_PORTRAIT_DRIVER,
+        flag_pasteback: true,
+        flag_stitching: true,
+        flag_relative: true,
+        flag_do_crop: true,
+        ...SILENT_VIDEO,
+      },
+      180000,
+    )
+    const url = videoUrl(result)
+    if (!url) throw new Error('Fal did not return a video URL')
+    return { url }
   }
 
-  if (selected === 'veo-fast') {
-    const { result } = await falWithFallback(
-      VEO_I2V_MODELS,
+  if (selected === 'kling-pro') {
+    const result = await falSubscribe(
+      KLING_PRO_I2V_MODEL,
       {
         prompt: motionPrompt,
         image_url: imageUrlValue,
-        duration: '4s',
-        aspect_ratio: 'auto',
+        duration: '5',
+        negative_prompt: FACE_NEGATIVE_PROMPT,
+        ...SILENT_VIDEO,
       },
       240000,
     )
@@ -183,32 +180,23 @@ async function generatePortrait(prompt: string, image: string, model?: string, f
     return { url }
   }
 
-  const { result } = await falWithFallback(
-    SEEDANCE_I2V_MODELS,
-    {
-      prompt: motionPrompt,
-      image_url: imageUrlValue,
-      duration: '5',
-      aspect_ratio: 'auto',
-    },
-    240000,
-  )
-  const url = videoUrl(result)
-  if (!url) throw new Error('Fal did not return a video URL')
-  return { url }
+  return generateHailuo(HAILUO_I2V_MODEL, {
+    prompt: motionPrompt,
+    image_url: imageUrlValue,
+  })
 }
 
 async function generateVideo(prompt: string, aspect: Aspect, model?: string) {
   const selected = videoModel(model)
-  if (selected === 'kling-v3') {
-    const result = await falSubscribe(
-      KLING_V3_T2V_MODEL,
+  if (selected === 'kling-pro') {
+    const { result } = await falWithFallback(
+      KLING_PRO_T2V_MODELS,
       {
         prompt,
         duration: '5',
         aspect_ratio: aspect,
-        cfg_scale: 0.9,
         negative_prompt: FACE_NEGATIVE_PROMPT,
+        ...SILENT_VIDEO,
       },
       240000,
     )
@@ -217,34 +205,7 @@ async function generateVideo(prompt: string, aspect: Aspect, model?: string) {
     return { url }
   }
 
-  if (selected === 'veo-fast') {
-    const veoAspect = aspect === '9:16' ? '9:16' : '16:9'
-    const { result } = await falWithFallback(
-      VEO_T2V_MODELS,
-      {
-        prompt,
-        duration: '4s',
-        aspect_ratio: veoAspect,
-      },
-      240000,
-    )
-    const url = videoUrl(result)
-    if (!url) throw new Error('Fal did not return a video URL')
-    return { url }
-  }
-
-  const { result } = await falWithFallback(
-    SEEDANCE_T2V_MODELS,
-    {
-      prompt,
-      duration: '5',
-      aspect_ratio: aspect,
-    },
-    240000,
-  )
-  const url = videoUrl(result)
-  if (!url) throw new Error('Fal did not return a video URL')
-  return { url }
+  return generateHailuo(HAILUO_T2V_MODEL, { prompt })
 }
 
 async function generateVoice(prompt: string) {
@@ -279,7 +240,8 @@ export async function handleGenerate(request: Request) {
     const prompt = body.prompt?.trim() || ''
     const aspect = body.aspect || '16:9'
     const model = body.model
-    const selectedVideoModel = videoModel(model)
+    const imageToVideo = kind === 'animate' || (kind === 'video' && Boolean(body.imageUrl))
+    const selectedVideoModel = videoModel(model, imageToVideo)
     const lang = body.lang === 'en' ? 'en' : 'ru'
     if (!kind || !['image', 'video', 'voice', 'storyboard', 'animate'].includes(kind)) {
       return json(400, { error: 'Unknown generation kind' })

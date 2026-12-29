@@ -9,7 +9,7 @@ export type BillPeriod = 'monthly' | 'yearly'
 export type PlanId = 'mini' | 'creator' | 'studio'
 export type PayTab = 'card' | 'crypto'
 export type CryptoNet = 'bep20' | 'trc20'
-export type ModelId = 'kling' | 'veo' | 'flux' | 'eleven' | 'kling-pro' | 'live-portrait' | 'seedance' | 'kling-v3' | 'veo-fast'
+export type ModelId = 'kling' | 'veo' | 'flux' | 'eleven' | 'kling-pro' | 'live-portrait' | 'hailuo' | 'seedance' | 'kling-v3' | 'veo-fast'
 
 export type GalleryItem = {
   id: string
