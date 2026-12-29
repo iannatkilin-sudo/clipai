@@ -80,10 +80,12 @@ export default function App() {
         if (!active) return
         setCredits(profile.credits)
         if (profile.email) setUserEmail(profile.email)
-      } catch {
+      } catch (caught) {
         if (!active) return
+        const message = caught instanceof Error ? caught.message : String(caught)
+        console.error(message)
         setCredits(0)
-        setProfileError(t(lang).authProfileError)
+        setProfileError(message)
       }
       if (active) setAuthReady(true)
     }
@@ -253,6 +255,14 @@ export default function App() {
           </div>
         </div>
       </header>
+
+      {profileError && (
+        <div className="container">
+          <div className="alert profile-toast" role="alert">
+            {profileError}
+          </div>
+        </div>
+      )}
 
       <main>
         {view === 'landing' && (
@@ -573,6 +583,7 @@ function Studio({
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState(0)
   const [error, setError] = useState<'prompt' | 'photo' | 'credits' | 'enhance' | 'spend' | ''>('')
+  const [spendError, setSpendError] = useState('')
   const [enhanceNote, setEnhanceNote] = useState('')
   const [gallery, setGallery] = useState<GalleryItem[]>(() => readGallery())
   const [activeId, setActiveId] = useState<string | null>(gallery[0]?.id ?? null)
@@ -629,6 +640,7 @@ function Studio({
 
   const generate = async () => {
     setError('')
+    setSpendError('')
     setEnhanceNote('')
     if (busy) return
     if (!prompt.trim()) {
@@ -652,8 +664,14 @@ function Studio({
       const profile = await spendProfileCredits(userId, GENERATE_COST, credits)
       setCredits(profile.credits)
     } catch (caught) {
-      const message = caught instanceof Error ? caught.message : ''
-      setError(message === 'insufficient' ? 'credits' : 'spend')
+      const message = caught instanceof Error ? caught.message : String(caught)
+      if (message === 'insufficient') {
+        setError('credits')
+        return
+      }
+      console.error(message)
+      setError('spend')
+      setSpendError(message)
       return
     }
 
@@ -805,7 +823,7 @@ function Studio({
         {error === 'prompt' && <div className="alert">{copy.needPrompt}</div>}
         {error === 'photo' && <div className="alert">{copy.needPhoto}</div>}
         {profileError && <div className="alert">{profileError}</div>}
-        {error === 'spend' && <div className="alert">{copy.authSpendError}</div>}
+        {error === 'spend' && <div className="alert">{spendError || copy.authSpendError}</div>}
         {(error === 'credits' || (Boolean(userId) && credits < GENERATE_COST && !error)) && (
           <div className="alert">{copy.insufficient}</div>
         )}
