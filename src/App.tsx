@@ -26,6 +26,17 @@ function modelsFor(mode: StudioMode) {
   return MODELS.filter((model) => model.modes.includes(mode))
 }
 
+function TrashIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+      <path
+        fill="currentColor"
+        d="M9 3h6l1 2h4v2H4V5h4l1-2zm1 6h2v9h-2V9zm4 0h2v9h-2V9zM7 9h2v9H7V9zm-1 12h12a1 1 0 0 0 1-1V8H5v12a1 1 0 0 0 1 1z"
+      />
+    </svg>
+  )
+}
+
 function newSeed() {
   return Math.floor(Math.random() * 1_000_000_000)
 }
@@ -883,6 +894,24 @@ function Studio({
     }
   }
 
+  const persistGallery = (nextGallery: GalleryItem[]) => {
+    setGallery(nextGallery)
+    writeGallery(nextGallery)
+    setActiveId((current) => {
+      if (current && nextGallery.some((item) => item.id === current)) return current
+      return nextGallery[0]?.id ?? null
+    })
+  }
+
+  const deleteItem = (id: string) => {
+    persistGallery(gallery.filter((item) => item.id !== id))
+  }
+
+  const clearGallery = () => {
+    if (!window.confirm(copy.clearAllConfirm)) return
+    persistGallery([])
+  }
+
   const repeat = (item: GalleryItem) => {
     setPrompt(item.prompt)
     setMode(item.mode)
@@ -1130,11 +1159,22 @@ function Studio({
               <button className="btn btn-ghost" onClick={() => repeat(active)}>
                 {copy.repeat}
               </button>
+              <button className="btn btn-danger" type="button" onClick={() => deleteItem(active.id)}>
+                <TrashIcon />
+                {copy.deleteItem}
+              </button>
             </div>
           </>
         )}
 
-        <h3>{copy.galleryTitle}</h3>
+        <div className="gallery-head">
+          <h3>{copy.galleryTitle}</h3>
+          {gallery.length > 0 && (
+            <button className="btn btn-danger" type="button" onClick={clearGallery}>
+              {copy.clearAll}
+            </button>
+          )}
+        </div>
         {gallery.length === 0 && <p className="muted">{copy.galleryEmpty}</p>}
         <div className="gallery">
           {gallery.map((item) => (
@@ -1159,6 +1199,10 @@ function Studio({
                 </button>
                 <button className="btn btn-ghost" onClick={() => repeat(item)}>
                   {copy.repeat}
+                </button>
+                <button className="btn btn-danger" type="button" onClick={() => deleteItem(item.id)} aria-label={copy.deleteItem}>
+                  <TrashIcon />
+                  {copy.deleteItem}
                 </button>
               </div>
             </article>

@@ -900,6 +900,31 @@ main {
   background: rgb(0 0 0 / 0.4);
 }
 
+.gallery-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.gallery-head h3 {
+  margin: 0;
+}
+
+.btn-danger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid rgba(248, 113, 113, 0.55);
+  background: rgba(127, 29, 29, 0.28);
+  color: #fecaca;
+}
+
+.btn-danger:hover {
+  background: rgba(153, 27, 27, 0.42);
+}
+
 .gallery {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
