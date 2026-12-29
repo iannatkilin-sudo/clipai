@@ -2,6 +2,7 @@ import { costFor, type GenerateKind } from './costs.js'
 import {
   audioUrl,
   falErrorDetail,
+  fallbackQueueUrls,
   falQueueResult,
   falQueueStatus,
   falSubmit,
@@ -257,8 +258,9 @@ export async function handleGenerate(request: Request) {
     if (action === 'status') {
       const requestId = body.request_id?.trim() || ''
       const falModel = body.falModel?.trim() || ''
-      const statusUrl = body.status_url?.trim() || ''
-      const responseUrl = body.response_url?.trim() || ''
+      const fallback = requestId && falModel ? fallbackQueueUrls(falModel, requestId) : { status_url: '', response_url: '' }
+      const statusUrl = body.status_url?.trim() || fallback.status_url
+      const responseUrl = body.response_url?.trim() || fallback.response_url
       if (!requestId || !/^[A-Za-z0-9_-]+$/.test(requestId)) return json(400, { error: 'request_id is required' })
       if (!QUEUE_MODELS.has(falModel)) return json(400, { error: 'Unknown Fal model' })
       if (!statusUrl || !responseUrl) return json(400, { error: 'status_url and response_url are required' })

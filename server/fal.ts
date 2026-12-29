@@ -5,7 +5,10 @@ type FalFile = {
 type FalResult = {
   images?: FalFile[]
   image?: FalFile
-  video?: FalFile
+  video?: FalFile | string
+  output?: { video?: FalFile | string; url?: string }
+  data?: { video?: FalFile | string; url?: string }
+  url?: string
   audio?: FalFile
   audio_url?: FalFile | string
   seed?: number
@@ -29,6 +32,26 @@ function authHeaders() {
   return {
     Authorization: `Key ${falKey()}`,
     'Content-Type': 'application/json',
+  }
+}
+
+function queueAuthHeaders() {
+  return {
+    Authorization: `Key ${falKey()}`,
+  }
+}
+
+export function falQueueBase(model: string) {
+  const parts = model.split('/').filter(Boolean)
+  if (parts.length >= 2) return `${parts[0]}/${parts[1]}`
+  return parts[0] || model
+}
+
+export function fallbackQueueUrls(model: string, requestId: string) {
+  const base = falQueueBase(model)
+  return {
+    status_url: `https://queue.fal.run/${base}/requests/${requestId}/status`,
+    response_url: `https://queue.fal.run/${base}/requests/${requestId}`,
   }
 }
 
@@ -84,31 +107,32 @@ export async function falSubmit(model: string, input: Record<string, unknown>) {
     body: JSON.stringify(input),
   })
   const submitted = (await readJson(submit)) as QueueSubmit
-  if (!submit.ok || !submitted.request_id || !submitted.status_url || !submitted.response_url) {
+  if (!submit.ok || !submitted.request_id) {
     throw new Error(errorMessage(submitted as Record<string, unknown>, `Fal submit failed for ${model}`))
   }
+  const fallback = fallbackQueueUrls(model, submitted.request_id)
   return {
     request_id: submitted.request_id,
     model,
-    status_url: submitted.status_url,
-    response_url: submitted.response_url,
+    status_url: submitted.status_url || fallback.status_url,
+    response_url: submitted.response_url || fallback.response_url,
   }
 }
 
 export async function falQueueStatus(statusUrl: string) {
   const response = await fetch(assertFalQueueUrl(statusUrl), {
-    headers: authHeaders(),
+    headers: queueAuthHeaders(),
   })
   const payload = await readJson(response)
   if (!response.ok) {
-    throw new Error(errorMessage(payload, `Fal status failed with ${response.status}`))
+    throw new Error(errorMessage(payload, `Fal queue returned ${response.status}`))
   }
   return payload
 }
 
 export async function falQueueResult(responseUrl: string) {
   const response = await fetch(assertFalQueueUrl(responseUrl), {
-    headers: authHeaders(),
+    headers: queueAuthHeaders(),
   })
   const payload = (await readJson(response)) as FalResult & Record<string, unknown>
   if (!response.ok) {
@@ -203,8 +227,21 @@ export function imageUrl(result: FalResult) {
   return result.images?.[0]?.url || result.image?.url || ''
 }
 
+function fileUrl(value: FalFile | string | undefined) {
+  if (typeof value === 'string') return value
+  return value?.url || ''
+}
+
 export function videoUrl(result: FalResult) {
-  return result.video?.url || ''
+  const nested = result.data
+  return (
+    fileUrl(result.video) ||
+    fileUrl(nested?.video) ||
+    fileUrl(result.output?.video) ||
+    (typeof result.output?.url === 'string' ? result.output.url : '') ||
+    (typeof nested?.url === 'string' ? nested.url : '') ||
+    (typeof result.url === 'string' ? result.url : '')
+  )
 }
 
 export function audioUrl(result: FalResult) {
