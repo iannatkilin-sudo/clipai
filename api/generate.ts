@@ -5,7 +5,7 @@ export const maxDuration = 300
 // Vercel serverless entry for Fal.ai generation.
 // Image / storyboard: fal-ai/flux/schnell
 // Text → video: fal-ai/kling-video/v1.6/standard/text-to-video
-// Photo → video: fal-ai/kling-video/v1.6/standard/image-to-video
+// Photo → video: fal-ai/kling-video/v1.6/pro/image-to-video or fal-ai/live-portrait
 // Auth uses process.env.FAL_KEY inside the shared handler.
 export async function POST(request: Request) {
   return handleGenerate(request)

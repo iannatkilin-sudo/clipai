@@ -43,6 +43,12 @@ async function readJson(response: Response) {
 function errorMessage(payload: Record<string, unknown>, fallback: string) {
   const detail = payload.detail
   if (typeof detail === 'string' && detail) return detail
+  if (Array.isArray(detail)) {
+    const messages = detail
+      .map((item) => (item && typeof item === 'object' && 'msg' in item ? String((item as { msg?: unknown }).msg || '') : ''))
+      .filter(Boolean)
+    if (messages.length) return messages.join('; ')
+  }
   if (typeof payload.error === 'string' && payload.error) return payload.error
   if (typeof payload.message === 'string' && payload.message) return payload.message
   return fallback

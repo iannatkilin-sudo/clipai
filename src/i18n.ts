@@ -74,10 +74,15 @@ const ru = {
   modelVeo: 'Veo 3',
   modelFlux: 'Flux Pro',
   modelVoice: 'ElevenLabs Voice',
+  modelKlingPro: 'Kling Pro — Максимум сходства лица',
+  modelLivePortrait: 'LivePortrait — Бережная мимика портрета (3 кредита)',
   modelKlingBody: 'Динамичные ролики для рекламы и коротких форматов.',
   modelVeoBody: 'Кинематографичная картинка и более длинный план.',
   modelFluxBody: 'Чистые изображения с высокой детализацией.',
   modelVoiceBody: 'Естественная речь для роликов и презентаций.',
+  modelKlingProBody: 'Жёстко сохраняет внешность с фото: те же черты лица, без подмены человека.',
+  modelLivePortraitBody: 'Точная естественная мимика, моргание и лёгкий поворот головы без перерисовки лица.',
+  aspectOriginal: 'Пропорции загруженного фото сохраняются. Кадр не обрезается и не растягивается под 9:16.',
   pricingTitle: 'Тарифы',
   pricingLead: 'Разовый пакет не сгорает. Подписка даёт скидку 20% при оплате за год. Оплата в демо только показывает выбранный способ.',
   pack: 'Разовый пакет (не сгорают)',
@@ -266,10 +271,15 @@ const en: typeof ru = {
   modelVeo: 'Veo 3',
   modelFlux: 'Flux Pro',
   modelVoice: 'ElevenLabs Voice',
+  modelKlingPro: 'Kling Pro — Maximum face likeness',
+  modelLivePortrait: 'LivePortrait — Gentle portrait motion (3 credits)',
   modelKlingBody: 'Dynamic clips for ads and short-form formats.',
   modelVeoBody: 'Cinematic picture and a longer shot.',
   modelFluxBody: 'Clean stills with high detail.',
   modelVoiceBody: 'Natural speech for clips and presentations.',
+  modelKlingProBody: 'Keeps the person from the photo: the same facial features, without swapping identity.',
+  modelLivePortraitBody: 'Natural blinking, expression, and a slight head turn without redrawing the face.',
+  aspectOriginal: 'The uploaded photo keeps its original proportions. It is not cropped or stretched to 9:16.',
   pricingTitle: 'Pricing',
   pricingLead: 'A one-time pack never expires. A subscription is 20% off when billed yearly. Demo checkout only shows the chosen method.',
   pack: 'One-Time Pack (Never expire)',
@@ -400,14 +410,16 @@ export function t(lang: Lang) {
 
 export const MODELS: {
   id: ModelId
-  nameKey: 'modelKling' | 'modelVeo' | 'modelFlux' | 'modelVoice'
-  bodyKey: 'modelKlingBody' | 'modelVeoBody' | 'modelFluxBody' | 'modelVoiceBody'
+  nameKey: 'modelKling' | 'modelVeo' | 'modelFlux' | 'modelVoice' | 'modelKlingPro' | 'modelLivePortrait'
+  bodyKey: 'modelKlingBody' | 'modelVeoBody' | 'modelFluxBody' | 'modelVoiceBody' | 'modelKlingProBody' | 'modelLivePortraitBody'
   speed: 'speedFast' | 'speedBalanced' | 'speedStudio'
   cost: number
   modes: StudioMode[]
 }[] = [
-  { id: 'kling', nameKey: 'modelKling', bodyKey: 'modelKlingBody', speed: 'speedFast', cost: 20, modes: ['short', 't2v', 'i2v'] },
-  { id: 'veo', nameKey: 'modelVeo', bodyKey: 'modelVeoBody', speed: 'speedStudio', cost: 20, modes: ['short', 't2v', 'i2v'] },
+  { id: 'kling', nameKey: 'modelKling', bodyKey: 'modelKlingBody', speed: 'speedFast', cost: 20, modes: ['short', 't2v'] },
+  { id: 'veo', nameKey: 'modelVeo', bodyKey: 'modelVeoBody', speed: 'speedStudio', cost: 20, modes: ['short', 't2v'] },
+  { id: 'kling-pro', nameKey: 'modelKlingPro', bodyKey: 'modelKlingProBody', speed: 'speedStudio', cost: 20, modes: ['i2v'] },
+  { id: 'live-portrait', nameKey: 'modelLivePortrait', bodyKey: 'modelLivePortraitBody', speed: 'speedFast', cost: 3, modes: ['i2v'] },
   { id: 'flux', nameKey: 'modelFlux', bodyKey: 'modelFluxBody', speed: 'speedBalanced', cost: 2, modes: ['t2i', 'storyboard'] },
   { id: 'eleven', nameKey: 'modelVoice', bodyKey: 'modelVoiceBody', speed: 'speedFast', cost: 3, modes: ['voice'] },
 ]

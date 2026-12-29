@@ -5,6 +5,7 @@ type Aspect = '16:9' | '9:16' | '1:1'
 
 type GenerateBody = {
   kind?: GenerateKind
+  model?: string
   prompt?: string
   aspect?: Aspect
   duration?: '5s' | '10s'
@@ -16,7 +17,10 @@ type GenerateBody = {
 
 const IMAGE_MODEL = 'fal-ai/flux/schnell'
 const VIDEO_T2V_MODEL = 'fal-ai/kling-video/v1.6/standard/text-to-video'
-const VIDEO_I2V_MODEL = 'fal-ai/kling-video/v1.6/standard/image-to-video'
+const VIDEO_I2V_PRO_MODEL = 'fal-ai/kling-video/v1.6/pro/image-to-video'
+const LIVE_PORTRAIT_MODEL = 'fal-ai/live-portrait'
+const LIVE_PORTRAIT_DRIVER = 'https://storage.googleapis.com/falserverless/model_tests/live-portrait/liveportrait-example.mp4'
+const FACE_NEGATIVE_PROMPT = 'face distortion, changing facial features, different person, morphing, deformed eyes, unnatural teeth, blurry face'
 
 function json(status: number, body: Record<string, unknown>) {
   return new Response(JSON.stringify(body), {
@@ -91,22 +95,43 @@ async function generateImage(prompt: string, aspect: Aspect, seed?: number | nul
   return { url, seed: result.seed ?? seed ?? null }
 }
 
-async function generateVideo(prompt: string, aspect: Aspect, image?: string) {
-  if (image) {
-    const imageUrlValue = await resolveFalImageUrl(image)
+async function generatePortrait(prompt: string, image: string, model?: string) {
+  const imageUrlValue = await resolveFalImageUrl(image)
+  if (model === 'live-portrait') {
     const result = await falSubscribe(
-      VIDEO_I2V_MODEL,
+      LIVE_PORTRAIT_MODEL,
       {
-        prompt,
         image_url: imageUrlValue,
-        duration: '5',
+        video_url: LIVE_PORTRAIT_DRIVER,
+        flag_pasteback: true,
+        flag_stitching: true,
+        flag_relative: true,
+        flag_do_crop: true,
       },
-      240000,
+      180000,
     )
     const url = videoUrl(result)
     if (!url) throw new Error('Fal did not return a video URL')
     return { url }
   }
+
+  const result = await falSubscribe(
+    VIDEO_I2V_PRO_MODEL,
+    {
+      prompt: prompt || 'Keep the same person and facial features, with a gentle natural blink and a slight head turn.',
+      image_url: imageUrlValue,
+      duration: '5',
+      cfg_scale: 0.85,
+      negative_prompt: FACE_NEGATIVE_PROMPT,
+    },
+    240000,
+  )
+  const url = videoUrl(result)
+  if (!url) throw new Error('Fal did not return a video URL')
+  return { url }
+}
+
+async function generateVideo(prompt: string, aspect: Aspect) {
 
   const result = await falSubscribe(
     VIDEO_T2V_MODEL,
@@ -153,16 +178,19 @@ export async function handleGenerate(request: Request) {
     const kind = body.kind
     const prompt = body.prompt?.trim() || ''
     const aspect = body.aspect || '16:9'
+    const model = body.model
+    const portrait = model === 'live-portrait' ? 'live-portrait' : 'kling-pro'
     const lang = body.lang === 'en' ? 'en' : 'ru'
     if (!kind || !['image', 'video', 'voice', 'storyboard', 'animate'].includes(kind)) {
       return json(400, { error: 'Unknown generation kind' })
     }
-    if (!prompt) return json(400, { error: 'Prompt is required' })
+    const imageToVideo = kind === 'animate' || ((kind === 'video') && Boolean(body.imageUrl))
+    if (!prompt && !(imageToVideo && portrait === 'live-portrait')) return json(400, { error: 'Prompt is required' })
     if (kind === 'animate' && !body.imageUrl) {
       return json(400, { error: 'Image is required for image-to-video' })
     }
 
-    const cost = costFor(kind)
+    const cost = costFor(kind, imageToVideo ? portrait : undefined)
     if (user.credits < cost) return json(402, { error: `Not enough credits. Generation needs ${cost}.` })
 
     if (kind === 'image') {
@@ -192,7 +220,7 @@ export async function handleGenerate(request: Request) {
     }
 
     if (!body.imageUrl) return json(400, { error: 'Image is required for image-to-video' })
-    const video = await generateVideo(prompt, aspect, body.imageUrl)
+    const video = await generatePortrait(prompt, body.imageUrl, portrait)
     return json(200, { kind, cost, url: video.url, resultKind: 'video' })
   } catch (caught) {
     const message = caught instanceof Error ? caught.message : 'Generation failed'

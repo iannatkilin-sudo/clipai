@@ -5,6 +5,7 @@ export const CREDIT_COSTS = {
   video: 20,
   voice: 3,
   storyboard: 4,
+  livePortrait: 3,
 } as const
 
 export type GenerateKind = 'image' | 'video' | 'voice' | 'storyboard' | 'animate'
@@ -19,10 +20,11 @@ export type GenerateResponse = {
   error?: string
 }
 
-export function costForMode(mode: string) {
+export function costForMode(mode: string, model?: string) {
   if (mode === 't2i') return CREDIT_COSTS.image
   if (mode === 'voice') return CREDIT_COSTS.voice
   if (mode === 'storyboard') return CREDIT_COSTS.storyboard
+  if ((mode === 'i2v' || mode === 'animate') && model === 'live-portrait') return CREDIT_COSTS.livePortrait
   return CREDIT_COSTS.video
 }
 

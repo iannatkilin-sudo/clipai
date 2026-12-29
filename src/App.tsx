@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AuthModal } from './AuthModal'
 import { MODELS, PLANS, formatPrice, planPrice, t } from './i18n'
-import { CREDIT_COSTS, costForMode, requestGeneration } from './lib/generate'
+import { costForMode, requestGeneration } from './lib/generate'
 import { fetchProfile, spendProfileCredits } from './lib/profile'
 import { supabase } from './lib/supabase'
 import { downloadResult, samplePhotoUrl, toModelImageUrl } from './media'
@@ -617,7 +617,8 @@ function Studio({
   const [seedLock, setSeedLock] = useState(false)
   const [lockedSeed, setLockedSeed] = useState<number | null>(null)
   const timer = useRef<number | null>(null)
-  const generateCost = costForMode(mode)
+  const portraitModel = model === 'live-portrait' ? 'live-portrait' : 'kling-pro'
+  const generateCost = costForMode(mode, mode === 'i2v' ? portraitModel : model)
 
   useEffect(() => {
     if (!available.some((item) => item.id === model)) {
@@ -701,7 +702,8 @@ function Studio({
 
   const runGenerate = async (kind: 'image' | 'video' | 'voice' | 'storyboard' | 'animate', extra?: { imageUrl?: string; prompt?: string }) => {
     const nextPrompt = (extra?.prompt ?? prompt).trim()
-    if (!nextPrompt) {
+    const selectedModel = mode === 'i2v' || kind === 'animate' ? portraitModel : model
+    if (!nextPrompt && selectedModel !== 'live-portrait') {
       setError('prompt')
       return null
     }
@@ -714,7 +716,7 @@ function Studio({
       return null
     }
 
-    const cost = kind === 'image' ? CREDIT_COSTS.image : kind === 'voice' ? CREDIT_COSTS.voice : kind === 'storyboard' ? CREDIT_COSTS.storyboard : CREDIT_COSTS.video
+    const cost = costForMode(kind === 'animate' ? 'i2v' : mode, selectedModel)
     let currentCredits = credits
     try {
       const profile = await fetchProfile(userId)
@@ -736,8 +738,9 @@ function Studio({
     const imageUrl = rawImage ? await toModelImageUrl(rawImage) : undefined
     const result = await requestGeneration({
       kind,
+      model: selectedModel,
       prompt: nextPrompt,
-      aspect,
+      aspect: mode === 'i2v' || kind === 'animate' ? 'auto' : aspect,
       duration,
       lang,
       seed: currentSeed(),
@@ -916,7 +919,7 @@ function Studio({
             </select>
           </div>
         )}
-        {mode !== 'voice' && (
+        {mode !== 'voice' && mode !== 'i2v' && (
           <div className="field">
             <label htmlFor="aspect">{copy.aspectLabel}</label>
             <select id="aspect" value={aspect} onChange={(event) => setAspect(event.target.value as Aspect)}>
@@ -926,13 +929,16 @@ function Studio({
             </select>
           </div>
         )}
-        <div className="field">
-          <label htmlFor="duration">{copy.durationLabel}</label>
-          <select id="duration" value={duration} onChange={(event) => setDuration(event.target.value as Duration)}>
-            <option value="5s">{copy.duration5}</option>
-            <option value="10s">{copy.duration10}</option>
-          </select>
-        </div>
+        {mode === 'i2v' && <p className="muted">{copy.aspectOriginal}</p>}
+        {mode !== 'i2v' && (
+          <div className="field">
+            <label htmlFor="duration">{copy.durationLabel}</label>
+            <select id="duration" value={duration} onChange={(event) => setDuration(event.target.value as Duration)}>
+              <option value="5s">{copy.duration5}</option>
+              <option value="10s">{copy.duration10}</option>
+            </select>
+          </div>
+        )}
         {mode === 'i2v' && (
           <div className="field">
             <label>{copy.modeI2v}</label>
