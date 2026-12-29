@@ -9,6 +9,7 @@ export const maxDuration = 300
 // Face Restore: fal-ai/codeformer
 // Video audio is disabled with generate_audio: false
 // Video jobs use Fal queue submit + status polling so each Vercel request stays short.
+// Status polling uses the status_url and response_url returned by Fal, including nested model paths.
 // Auth uses process.env.FAL_KEY inside the shared handler.
 export async function POST(request: Request) {
   return handleGenerate(request)

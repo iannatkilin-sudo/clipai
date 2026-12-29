@@ -23,6 +23,9 @@ export type GenerateResponse = {
   status?: 'IN_QUEUE' | 'IN_PROGRESS' | 'COMPLETED'
   request_id?: string
   model?: string
+  status_url?: string
+  response_url?: string
+  detail?: string
   resultKind: 'image' | 'video' | 'audio' | 'storyboard'
   frames?: { url: string; caption: string; seed?: number | null }[]
   error?: string
@@ -48,7 +51,7 @@ async function postGenerate(payload: Record<string, unknown>, token: string) {
     body: JSON.stringify(payload),
   })
   const body = (await response.json()) as GenerateResponse
-  if (!response.ok) throw new Error(body.error || 'Generation failed')
+  if (!response.ok) throw new Error(body.detail || body.error || 'Generation failed')
   return body
 }
 
@@ -65,7 +68,14 @@ export async function requestGeneration(payload: Record<string, unknown>, onQueu
   const isVideo = kind === 'video' || kind === 'animate'
   let body = await postGenerate(isVideo ? { ...payload, action: 'submit' } : payload, token)
 
-  if (isVideo && (body.status === 'IN_QUEUE' || body.status === 'IN_PROGRESS') && body.request_id && body.model) {
+  if (
+    isVideo &&
+    (body.status === 'IN_QUEUE' || body.status === 'IN_PROGRESS') &&
+    body.request_id &&
+    body.model &&
+    body.status_url &&
+    body.response_url
+  ) {
     onQueue?.()
     const started = Date.now()
     while (Date.now() - started < 180000) {
@@ -76,18 +86,28 @@ export async function requestGeneration(payload: Record<string, unknown>, onQueu
           action: 'status',
           request_id: body.request_id,
           falModel: body.model,
+          status_url: body.status_url,
+          response_url: body.response_url,
         },
         token,
       )
       if (body.status === 'COMPLETED' && body.url) return body
-      if ((body.status === 'IN_QUEUE' || body.status === 'IN_PROGRESS') && body.request_id && body.model) continue
-      throw new Error(body.error || 'Generation failed')
+      if (
+        (body.status === 'IN_QUEUE' || body.status === 'IN_PROGRESS') &&
+        body.request_id &&
+        body.model &&
+        body.status_url &&
+        body.response_url
+      ) {
+        continue
+      }
+      throw new Error(body.detail || body.error || 'Generation failed')
     }
     throw new Error('Video rendering timed out after 3 minutes')
   }
 
   if (!body.url && !(body.frames && body.frames.length > 0)) {
-    throw new Error(body.error || 'Generation failed')
+    throw new Error(body.detail || body.error || 'Generation failed')
   }
   return body
 }

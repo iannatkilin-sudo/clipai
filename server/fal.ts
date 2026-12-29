@@ -41,18 +41,40 @@ async function readJson(response: Response) {
   }
 }
 
-function errorMessage(payload: Record<string, unknown>, fallback: string) {
+export function falErrorDetail(payload: Record<string, unknown>, fallback: string) {
   const detail = payload.detail
   if (typeof detail === 'string' && detail) return detail
   if (Array.isArray(detail)) {
     const messages = detail
-      .map((item) => (item && typeof item === 'object' && 'msg' in item ? String((item as { msg?: unknown }).msg || '') : ''))
+      .map((item) => {
+        if (typeof item === 'string') return item
+        if (item && typeof item === 'object' && 'msg' in item) return String((item as { msg?: unknown }).msg || '')
+        return ''
+      })
       .filter(Boolean)
     if (messages.length) return messages.join('; ')
+    return JSON.stringify(detail)
   }
+  if (detail && typeof detail === 'object') return JSON.stringify(detail)
   if (typeof payload.error === 'string' && payload.error) return payload.error
   if (typeof payload.message === 'string' && payload.message) return payload.message
   return fallback
+}
+
+function errorMessage(payload: Record<string, unknown>, fallback: string) {
+  return falErrorDetail(payload, fallback)
+}
+
+export function assertFalQueueUrl(url: string) {
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    throw new Error('Invalid Fal queue URL')
+  }
+  const allowed = parsed.protocol === 'https:' && (parsed.hostname === 'queue.fal.run' || parsed.hostname.endsWith('.fal.run'))
+  if (!allowed) throw new Error('Fal queue URL is not allowed')
+  return parsed.toString()
 }
 
 export async function falSubmit(model: string, input: Record<string, unknown>) {
@@ -62,30 +84,35 @@ export async function falSubmit(model: string, input: Record<string, unknown>) {
     body: JSON.stringify(input),
   })
   const submitted = (await readJson(submit)) as QueueSubmit
-  if (!submit.ok || !submitted.request_id) {
+  if (!submit.ok || !submitted.request_id || !submitted.status_url || !submitted.response_url) {
     throw new Error(errorMessage(submitted as Record<string, unknown>, `Fal submit failed for ${model}`))
   }
-  return { request_id: submitted.request_id, model }
+  return {
+    request_id: submitted.request_id,
+    model,
+    status_url: submitted.status_url,
+    response_url: submitted.response_url,
+  }
 }
 
-export async function falQueueStatus(model: string, requestId: string) {
-  const response = await fetch(`https://queue.fal.run/${model}/requests/${encodeURIComponent(requestId)}/status`, {
+export async function falQueueStatus(statusUrl: string) {
+  const response = await fetch(assertFalQueueUrl(statusUrl), {
     headers: authHeaders(),
   })
   const payload = await readJson(response)
   if (!response.ok) {
-    throw new Error(errorMessage(payload, `Fal status failed for ${model}`))
+    throw new Error(errorMessage(payload, `Fal status failed with ${response.status}`))
   }
   return payload
 }
 
-export async function falQueueResult(model: string, requestId: string) {
-  const response = await fetch(`https://queue.fal.run/${model}/requests/${encodeURIComponent(requestId)}`, {
+export async function falQueueResult(responseUrl: string) {
+  const response = await fetch(assertFalQueueUrl(responseUrl), {
     headers: authHeaders(),
   })
   const payload = (await readJson(response)) as FalResult & Record<string, unknown>
   if (!response.ok) {
-    throw new Error(errorMessage(payload, `Fal result failed for ${model}`))
+    throw new Error(errorMessage(payload, `Fal result failed with ${response.status}`))
   }
   return payload
 }

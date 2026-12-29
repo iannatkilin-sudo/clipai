@@ -1,6 +1,7 @@
 import { costFor, type GenerateKind } from './costs.js'
 import {
   audioUrl,
+  falErrorDetail,
   falQueueResult,
   falQueueStatus,
   falSubmit,
@@ -18,6 +19,8 @@ type GenerateBody = {
   model?: string
   falModel?: string
   request_id?: string
+  status_url?: string
+  response_url?: string
   prompt?: string
   aspect?: Aspect | 'auto'
   duration?: '5s' | '10s'
@@ -190,13 +193,19 @@ async function submitVideoJob(prompt: string, aspect: Aspect | 'auto', model: st
   return submitHailuo(HAILUO_T2V_MODEL, { prompt })
 }
 
-function queuePayload(kind: GenerateKind, cost: number, queued: { request_id: string; model: string }) {
+function queuePayload(
+  kind: GenerateKind,
+  cost: number,
+  queued: { request_id: string; model: string; status_url: string; response_url: string },
+) {
   return {
     kind,
     cost,
     status: 'IN_QUEUE',
     request_id: queued.request_id,
     model: queued.model,
+    status_url: queued.status_url,
+    response_url: queued.response_url,
     resultKind: 'video' as const,
   }
 }
@@ -248,19 +257,22 @@ export async function handleGenerate(request: Request) {
     if (action === 'status') {
       const requestId = body.request_id?.trim() || ''
       const falModel = body.falModel?.trim() || ''
+      const statusUrl = body.status_url?.trim() || ''
+      const responseUrl = body.response_url?.trim() || ''
       if (!requestId || !/^[A-Za-z0-9_-]+$/.test(requestId)) return json(400, { error: 'request_id is required' })
       if (!QUEUE_MODELS.has(falModel)) return json(400, { error: 'Unknown Fal model' })
+      if (!statusUrl || !responseUrl) return json(400, { error: 'status_url and response_url are required' })
 
-      const status = await falQueueStatus(falModel, requestId)
+      const status = await falQueueStatus(statusUrl)
       const state = String(status.status || '')
       if (state === 'FAILED' || state === 'CANCELLED') {
-        throw new Error(typeof status.error === 'string' ? status.error : `Fal generation failed for ${falModel}`)
+        throw new Error(falErrorDetail(status, `Fal generation failed for ${falModel}`))
       }
       if (state !== 'COMPLETED') {
-        return json(200, queuePayload(kind, cost, { request_id: requestId, model: falModel }))
+        return json(200, queuePayload(kind, cost, { request_id: requestId, model: falModel, status_url: statusUrl, response_url: responseUrl }))
       }
 
-      const result = await falQueueResult(falModel, requestId)
+      const result = await falQueueResult(responseUrl)
       if (falModel === 'fal-ai/codeformer') {
         const restored = imageUrl(result)
         if (!restored) throw new Error('Fal did not return a restored face image')
@@ -320,7 +332,7 @@ export async function handleGenerate(request: Request) {
   } catch (caught) {
     const message = caught instanceof Error ? caught.message : 'Generation failed'
     const status = message.includes('Sign in') ? 401 : 500
-    return json(status, { error: message })
+    return json(status, { error: message, detail: message })
   }
 }
 
