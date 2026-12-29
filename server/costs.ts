@@ -13,12 +13,28 @@ export const CREDIT_COSTS = {
 
 export type GenerateKind = 'image' | 'video' | 'voice' | 'storyboard' | 'animate'
 
-export function costFor(kind: GenerateKind, model?: string) {
+export function durationSeconds(value?: string) {
+  const seconds = Number(String(value || '5').replace(/s$/i, ''))
+  if (seconds >= 10) return 10
+  if (seconds >= 8) return 8
+  return 5
+}
+
+export function videoCredits(model: string | undefined, duration?: string) {
+  const seconds = durationSeconds(duration) as 5 | 8 | 10
+  if (model === 'live-portrait') {
+    return { 5: 4, 8: 6, 10: 8 }[seconds]
+  }
+  if (model === 'kling-pro' || model === 'kling-v3' || model === 'kling') {
+    return { 5: 20, 8: 30, 10: 38 }[seconds]
+  }
+  return { 5: 8, 8: 12, 10: 15 }[seconds]
+}
+
+export function costFor(kind: GenerateKind, model?: string, duration?: string) {
   if (kind === 'image') return CREDIT_COSTS.image
   if (kind === 'voice') return CREDIT_COSTS.voice
   if (kind === 'storyboard') return CREDIT_COSTS.storyboard
-  if ((kind === 'video' || kind === 'animate') && model === 'live-portrait') return CREDIT_COSTS.livePortrait
-  if (model === 'hailuo' || model === 'seedance' || model === 'veo-fast' || model === 'veo') return CREDIT_COSTS.hailuo
-  if (model === 'kling-pro' || model === 'kling-v3' || model === 'kling') return CREDIT_COSTS.klingPro
+  if (kind === 'video' || kind === 'animate') return videoCredits(model, duration)
   return CREDIT_COSTS.hailuo
 }

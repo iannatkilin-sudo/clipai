@@ -1,4 +1,4 @@
-import { costFor, type GenerateKind } from './costs.js'
+import { costFor, durationSeconds, type GenerateKind } from './costs.js'
 import {
   audioUrl,
   falErrorDetail,
@@ -24,7 +24,7 @@ type GenerateBody = {
   response_url?: string
   prompt?: string
   aspect?: Aspect | 'auto'
-  duration?: '5s' | '10s'
+  duration?: '5s' | '8s' | '10s' | '5' | '8' | '10'
   seed?: number | null
   imageUrl?: string
   faceRestore?: boolean
@@ -133,16 +133,29 @@ function videoModel(model?: string, imageToVideo = false) {
   return 'hailuo'
 }
 
-async function submitHailuo(model: string, input: Record<string, unknown>) {
+function providerDuration(seconds: number) {
+  return String(seconds >= 8 ? 10 : 5)
+}
+
+async function submitHailuo(model: string, input: Record<string, unknown>, seconds: number) {
+  const duration = providerDuration(seconds)
   try {
-    return await falSubmit(model, { ...input, duration: '5', ...SILENT_VIDEO })
-  } catch {
-    return await falSubmit(model, { ...input, duration: '6', ...SILENT_VIDEO })
+    return await falSubmit(model, { ...input, duration, ...SILENT_VIDEO })
+  } catch (caught) {
+    if (duration === '5') return await falSubmit(model, { ...input, duration: '6', ...SILENT_VIDEO })
+    throw caught
   }
 }
 
-async function submitVideoJob(prompt: string, aspect: Aspect | 'auto', model: string | undefined, image?: string) {
+async function submitVideoJob(
+  prompt: string,
+  aspect: Aspect | 'auto',
+  model: string | undefined,
+  seconds: number,
+  image?: string,
+) {
   const motionPrompt = prompt || 'Keep the same person and facial features, with a gentle natural blink and a slight head turn.'
+  const duration = providerDuration(seconds)
   if (image) {
     const imageUrlValue = image.startsWith('http') ? image : await resolveFalImageUrl(image)
     const selected = videoModel(model, true)
@@ -161,7 +174,7 @@ async function submitVideoJob(prompt: string, aspect: Aspect | 'auto', model: st
       return falSubmit(KLING_PRO_I2V_MODEL, {
         prompt: motionPrompt,
         image_url: imageUrlValue,
-        duration: '5',
+        duration,
         negative_prompt: FACE_NEGATIVE_PROMPT,
         ...SILENT_VIDEO,
       })
@@ -169,7 +182,7 @@ async function submitVideoJob(prompt: string, aspect: Aspect | 'auto', model: st
     return submitHailuo(HAILUO_I2V_MODEL, {
       prompt: motionPrompt,
       image_url: imageUrlValue,
-    })
+    }, seconds)
   }
 
   const selected = videoModel(model)
@@ -179,7 +192,7 @@ async function submitVideoJob(prompt: string, aspect: Aspect | 'auto', model: st
       try {
         return await falSubmit(falModel, {
           prompt,
-          duration: '5',
+          duration,
           aspect_ratio: aspect === 'auto' ? '16:9' : aspect,
           negative_prompt: FACE_NEGATIVE_PROMPT,
           ...SILENT_VIDEO,
@@ -191,7 +204,7 @@ async function submitVideoJob(prompt: string, aspect: Aspect | 'auto', model: st
     throw new Error(lastError)
   }
 
-  return submitHailuo(HAILUO_T2V_MODEL, { prompt })
+  return submitHailuo(HAILUO_T2V_MODEL, { prompt }, seconds)
 }
 
 function queuePayload(
@@ -252,7 +265,8 @@ export async function handleGenerate(request: Request) {
       return json(400, { error: 'Unknown generation kind' })
     }
 
-    const cost = costFor(kind, kind === 'video' || kind === 'animate' ? selectedVideoModel : undefined)
+    const seconds = durationSeconds(body.duration)
+    const cost = costFor(kind, kind === 'video' || kind === 'animate' ? selectedVideoModel : undefined, body.duration || '5')
     if (user.credits < cost) return json(402, { error: `Not enough credits. Generation needs ${cost}.` })
 
     if (action === 'status') {
@@ -278,7 +292,7 @@ export async function handleGenerate(request: Request) {
       if (falModel === 'fal-ai/codeformer') {
         const restored = imageUrl(result)
         if (!restored) throw new Error('Fal did not return a restored face image')
-        const queued = await submitVideoJob(prompt, aspect, selectedVideoModel, restored)
+        const queued = await submitVideoJob(prompt, aspect, selectedVideoModel, seconds, restored)
         return json(200, queuePayload(kind, cost, queued))
       }
 
@@ -314,7 +328,7 @@ export async function handleGenerate(request: Request) {
     }
 
     if (kind === 'video' && !body.imageUrl) {
-      const queued = await submitVideoJob(prompt, aspect, selectedVideoModel)
+      const queued = await submitVideoJob(prompt, aspect, selectedVideoModel, seconds)
       return json(200, queuePayload(kind, cost, queued))
     }
 
@@ -329,7 +343,7 @@ export async function handleGenerate(request: Request) {
       })
       return json(200, queuePayload(kind, cost, queued))
     }
-    const queued = await submitVideoJob(prompt, aspect, selectedVideoModel, body.imageUrl)
+    const queued = await submitVideoJob(prompt, aspect, selectedVideoModel, seconds, body.imageUrl)
     return json(200, queuePayload(kind, cost, queued))
   } catch (caught) {
     const message = caught instanceof Error ? caught.message : 'Generation failed'

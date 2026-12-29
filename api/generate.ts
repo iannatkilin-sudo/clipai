@@ -8,6 +8,7 @@ export const maxDuration = 300
 // Photo → video: fal-ai/live-portrait, fal-ai/minimax/hailuo-02/standard/image-to-video, fal-ai/kling-video/v2.1/pro/image-to-video
 // Face Restore: fal-ai/codeformer
 // Video audio is disabled with generate_audio: false
+// Duration comes from the client. Kling and Hailuo receive "5" or "10".
 // Video jobs use Fal queue submit + status polling so each Vercel request stays short.
 // Status polling uses Fal's status_url and response_url. If they are missing, the base model queue URL is used.
 // Auth uses process.env.FAL_KEY inside the shared handler.

@@ -630,7 +630,7 @@ function Studio({
   const [lockedSeed, setLockedSeed] = useState<number | null>(null)
   const [faceRestore, setFaceRestore] = useState(false)
   const timer = useRef<number | null>(null)
-  const generateCost = costForMode(mode, model)
+  const generateCost = costForMode(mode, model, duration)
 
   useEffect(() => {
     if (!available.some((item) => item.id === model)) {
@@ -738,7 +738,7 @@ function Studio({
       return null
     }
 
-    const cost = costForMode(kind === 'animate' ? 'i2v' : mode, selectedModel)
+    const cost = costForMode(kind === 'animate' ? 'i2v' : mode, selectedModel, duration)
     let currentCredits = credits
     try {
       const profile = await fetchProfile(userId)
@@ -987,11 +987,12 @@ function Studio({
             </span>
           </label>
         )}
-        {mode !== 'i2v' && (
+        {(mode === 'i2v' || mode === 't2v' || mode === 'short') && (
           <div className="field">
             <label htmlFor="duration">{copy.durationLabel}</label>
             <select id="duration" value={duration} onChange={(event) => setDuration(event.target.value as Duration)}>
               <option value="5s">{copy.duration5}</option>
+              <option value="8s">{copy.duration8}</option>
               <option value="10s">{copy.duration10}</option>
             </select>
           </div>
