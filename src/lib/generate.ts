@@ -1,4 +1,4 @@
-import { supabase } from './supabase'
+import { ensureSession } from './supabase'
 
 export const CREDIT_COSTS = {
   image: 2,
@@ -157,8 +157,8 @@ export async function requestGeneration(
   payload: Record<string, unknown>,
   onQueue?: (job: QueuedVideoJob) => void,
 ) {
-  const { data } = await supabase.auth.getSession()
-  const token = data.session?.access_token
+  const session = await ensureSession()
+  const token = session?.access_token
   if (!token) throw new Error('Sign in to generate.')
 
   const kind = String(payload.kind || '')
@@ -174,8 +174,8 @@ export async function requestGeneration(
 }
 
 export async function resumeGeneration(job: QueuedVideoJob, onQueue?: (job: QueuedVideoJob) => void) {
-  const { data } = await supabase.auth.getSession()
-  const token = data.session?.access_token
+  const session = await ensureSession()
+  const token = session?.access_token
   if (!token) throw new Error('Sign in to generate.')
   return pollVideoJob(job, token, onQueue)
 }

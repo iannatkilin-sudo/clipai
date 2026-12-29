@@ -8,11 +8,13 @@ type AuthMode = 'signin' | 'signup'
 export function AuthModal({
   lang,
   initialMode,
+  hint,
   onClose,
   onAuthed,
 }: {
   lang: Lang
   initialMode: AuthMode
+  hint?: string
   onClose: () => void
   onAuthed: () => void
 }) {
@@ -84,7 +86,7 @@ export function AuthModal({
       >
         <p className="auth-bonus">{copy.authBonus}</p>
         <h2 id="auth-title">{mode === 'signup' ? copy.authSignUpTitle : copy.authSignInTitle}</h2>
-        <p className="muted">{copy.authLead}</p>
+        <p className="muted">{hint || copy.authLead}</p>
         <div className="tabs">
           <button
             className={mode === 'signin' ? 'active' : ''}

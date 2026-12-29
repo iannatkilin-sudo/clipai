@@ -3,7 +3,7 @@ import { AuthModal } from './AuthModal'
 import { MODELS, PLANS, formatPrice, planPrice, t } from './i18n'
 import { costForMode, discountedCredits, requestGeneration, resumeGeneration, VIDEO_TIMEOUT_MS, type QueuedVideoJob } from './lib/generate'
 import { fetchProfile, spendProfileCredits } from './lib/profile'
-import { supabase } from './lib/supabase'
+import { ensureSession, isSignInError, supabase } from './lib/supabase'
 import { downloadResult, samplePhotoUrl, toModelImageUrl } from './media'
 import { buildShortScript, enhancePrompt, promptLanguage } from './prompt'
 import { clearActiveJob, readActiveJob, readGallery, readHashView, readLang, writeActiveJob, writeGallery, writeHash, writeLang } from './storage'
@@ -101,11 +101,13 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false)
   const [authOpen, setAuthOpen] = useState(false)
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin')
+  const [authHint, setAuthHint] = useState('')
   const [profileError, setProfileError] = useState('')
   const copy = t(lang)
 
-  const openAuth = (mode: 'signin' | 'signup' = 'signin') => {
+  const openAuth = (mode: 'signin' | 'signup' = 'signin', hint = '') => {
     setAuthMode(mode)
+    setAuthHint(hint)
     setAuthOpen(true)
     setMenuOpen(false)
   }
@@ -139,10 +141,19 @@ export default function App() {
       if (active) setAuthReady(true)
     }
 
-    void supabase.auth.getSession().then(({ data }) => {
-      const user = data.session?.user
-      void applySession(user?.id ?? null, user?.email ?? '')
-    })
+    void supabase.auth
+      .getSession()
+      .then(async ({ data }) => {
+        let session = data.session
+        if (session?.access_token && (session.expires_at ?? 0) * 1000 <= Date.now() + 30_000) {
+          session = (await ensureSession()) ?? session
+        }
+        const user = session?.user
+        void applySession(user?.id ?? null, user?.email ?? '')
+      })
+      .catch(() => {
+        void applySession(null, '')
+      })
 
     const { data } = supabase.auth.onAuthStateChange((_event, session) => {
       const user = session?.user
@@ -342,7 +353,7 @@ export default function App() {
             userId={userId}
             authReady={authReady}
             profileError={profileError}
-            onRequireAuth={() => openAuth('signup')}
+            onRequireAuth={() => openAuth('signup', copy.authGenerateHint)}
           />
         )}
         {(view === 'privacy' || view === 'terms') && <Legal lang={lang} kind={view} onBack={() => go('landing')} />}
@@ -378,8 +389,15 @@ export default function App() {
         <AuthModal
           lang={lang}
           initialMode={authMode}
-          onClose={() => setAuthOpen(false)}
-          onAuthed={() => setAuthOpen(false)}
+          hint={authHint}
+          onClose={() => {
+            setAuthOpen(false)
+            setAuthHint('')
+          }}
+          onAuthed={() => {
+            setAuthOpen(false)
+            setAuthHint('')
+          }}
         />
       )}
     </div>
@@ -808,7 +826,8 @@ function Studio({
       setError('photo')
       return null
     }
-    if (!userId) {
+    const session = await ensureSession()
+    if (!userId || !session?.access_token) {
       onRequireAuth()
       return null
     }
@@ -909,6 +928,10 @@ function Studio({
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : String(caught)
       console.error(message)
+      if (isSignInError(message)) {
+        onRequireAuth()
+        return
+      }
       setError('generate')
       setGenerateError(message || copy.generateFail)
       if (!message.includes('timed out')) clearActiveJob()
@@ -942,6 +965,10 @@ function Studio({
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : String(caught)
       console.error(message)
+      if (isSignInError(message)) {
+        onRequireAuth()
+        return
+      }
       setError('generate')
       setGenerateError(message || copy.generateFail)
       if (!message.includes('timed out')) clearActiveJob()
@@ -1002,6 +1029,10 @@ function Studio({
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : String(caught)
       console.error(message)
+      if (isSignInError(message)) {
+        onRequireAuth()
+        return
+      }
       setError('generate')
       setGenerateError(message || copy.generateFail)
       if (!message.includes('timed out')) clearActiveJob()
@@ -1028,6 +1059,10 @@ function Studio({
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : String(caught)
       console.error(message)
+      if (isSignInError(message)) {
+        onRequireAuth()
+        return
+      }
       setError('generate')
       setGenerateError(message)
     } finally {
@@ -1067,6 +1102,10 @@ function Studio({
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : String(caught)
       console.error(message)
+      if (isSignInError(message)) {
+        onRequireAuth()
+        return
+      }
       setError('generate')
       setGenerateError(message)
     } finally {
