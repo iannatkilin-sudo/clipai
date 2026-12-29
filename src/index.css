@@ -856,6 +856,12 @@ main {
   font-weight: 700;
 }
 
+.model-hint {
+  margin: -4px 0 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
 .render-timer {
   margin: 0 0 8px;
   color: var(--muted);
@@ -967,6 +973,13 @@ main {
   gap: 8px;
   flex-wrap: wrap;
   margin-top: 8px;
+}
+
+.gallery-actions .btn,
+.gallery-head .btn {
+  padding: 8px 12px;
+  font-size: 13px;
+  box-shadow: none;
 }
 
 .footer {

@@ -1156,6 +1156,8 @@ function Studio({
             </select>
           </div>
         )}
+        {mode === 'i2v' && model === 'hailuo' && <p className="model-hint">{copy.hailuoHint}</p>}
+        {mode === 'i2v' && model === 'kling-pro' && <p className="model-hint">{copy.klingHint}</p>}
         {mode === 'i2v' && model === 'live-portrait' && <div className="model-badge">{copy.livePortraitBadge}</div>}
         {mode !== 'voice' && mode !== 'i2v' && (
           <div className="field">
@@ -1371,7 +1373,7 @@ function Studio({
                 {copy.repeat}
               </button>
               {active.resultKind === 'video' && (
-                <button className="btn btn-primary" type="button" onClick={() => void redoWithDiscount()}>
+                <button className="btn btn-ghost" type="button" onClick={() => void redoWithDiscount()}>
                   {copy.redoDiscount(discountedCredits(active.cost || costForMode(active.mode, active.model, active.duration)))}
                 </button>
               )}
