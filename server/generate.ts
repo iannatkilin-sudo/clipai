@@ -24,10 +24,12 @@ type GenerateBody = {
   response_url?: string
   prompt?: string
   aspect?: Aspect | 'auto'
-  duration?: '5s' | '8s' | '10s' | '5' | '8' | '10'
+  duration?: '5s' | '6s' | '8s' | '10s' | '5' | '6' | '8' | '10'
   seed?: number | null
   imageUrl?: string
   faceRestore?: boolean
+  faceLock?: boolean
+  discount?: boolean
   lang?: 'ru' | 'en'
   frames?: { prompt: string; seed?: number | null }[]
 }
@@ -40,6 +42,8 @@ const QUEUE_MODELS = new Set([
   'fal-ai/kling-video/v2.1/pro/image-to-video',
   'fal-ai/kling-video/v2.1/pro/text-to-video',
   'fal-ai/kling-video/v2.1/master/text-to-video',
+  'fal-ai/kling-video/v2.5-turbo/pro/image-to-video',
+  'fal-ai/kling-video/v2.5-turbo/pro/text-to-video',
 ])
 
 const IMAGE_MODEL = 'fal-ai/flux/schnell'
@@ -47,11 +51,14 @@ const LIVE_PORTRAIT_MODEL = 'fal-ai/live-portrait'
 const LIVE_PORTRAIT_DRIVER = 'https://storage.googleapis.com/falserverless/model_tests/live-portrait/liveportrait-example.mp4'
 const HAILUO_I2V_MODEL = 'fal-ai/minimax/hailuo-02/standard/image-to-video'
 const HAILUO_T2V_MODEL = 'fal-ai/minimax/hailuo-02/standard/text-to-video'
-const KLING_PRO_I2V_MODEL = 'fal-ai/kling-video/v2.1/pro/image-to-video'
-const KLING_PRO_T2V_MODELS = ['fal-ai/kling-video/v2.1/pro/text-to-video', 'fal-ai/kling-video/v2.1/master/text-to-video']
+const KLING_PRO_I2V_MODEL = 'fal-ai/kling-video/v2.5-turbo/pro/image-to-video'
+const KLING_PRO_T2V_MODELS = ['fal-ai/kling-video/v2.5-turbo/pro/text-to-video']
 const FACE_NEGATIVE_PROMPT =
-  'different person, face swap, altered facial features, morphing, distorted eyes, unnatural teeth, deformed hands, blurry face'
+  'different person, face swap, altered facial features, morphing, distorted jaw, deformed jawline, crooked teeth, missing teeth, unnatural teeth, mutated mouth, distorted eyes, deformed face, warped facial geometry, blurry face, deformed hands'
+const FACE_LOCK_PROMPT =
+  'Do not alter facial geometry, jawline, teeth, eyes, nose, or identity. Preserve the exact face from the source photo.'
 const SILENT_VIDEO = { generate_audio: false }
+const KLING_CFG = { cfg_scale: 0.95 }
 
 function json(status: number, body: Record<string, unknown>) {
   return new Response(JSON.stringify(body), {
@@ -133,18 +140,18 @@ function videoModel(model?: string, imageToVideo = false) {
   return 'hailuo'
 }
 
-function providerDuration(seconds: number) {
-  return String(seconds >= 8 ? 10 : 5)
+function hailuoDuration(seconds: number) {
+  return seconds >= 10 ? '10' : '6'
+}
+
+function lockedPrompt(prompt: string, faceLock: boolean) {
+  if (!faceLock) return prompt
+  if (prompt.includes(FACE_LOCK_PROMPT)) return prompt
+  return `${prompt}. ${FACE_LOCK_PROMPT}`
 }
 
 async function submitHailuo(model: string, input: Record<string, unknown>, seconds: number) {
-  const duration = providerDuration(seconds)
-  try {
-    return await falSubmit(model, { ...input, duration, ...SILENT_VIDEO })
-  } catch (caught) {
-    if (duration === '5') return await falSubmit(model, { ...input, duration: '6', ...SILENT_VIDEO })
-    throw caught
-  }
+  return falSubmit(model, { ...input, duration: hailuoDuration(seconds), ...SILENT_VIDEO })
 }
 
 async function submitVideoJob(
@@ -153,9 +160,12 @@ async function submitVideoJob(
   model: string | undefined,
   seconds: number,
   image?: string,
+  faceLock = true,
 ) {
-  const motionPrompt = prompt || 'Keep the same person and facial features, with a gentle natural blink and a slight head turn.'
-  const duration = providerDuration(seconds)
+  const motionPrompt = lockedPrompt(
+    prompt || 'Keep the same person and facial features, with a gentle natural blink and a slight head turn.',
+    faceLock,
+  )
   if (image) {
     const imageUrlValue = image.startsWith('http') ? image : await resolveFalImageUrl(image)
     const selected = videoModel(model, true)
@@ -174,8 +184,9 @@ async function submitVideoJob(
       return falSubmit(KLING_PRO_I2V_MODEL, {
         prompt: motionPrompt,
         image_url: imageUrlValue,
-        duration,
+        duration: '5',
         negative_prompt: FACE_NEGATIVE_PROMPT,
+        ...KLING_CFG,
         ...SILENT_VIDEO,
       })
     }
@@ -186,15 +197,17 @@ async function submitVideoJob(
   }
 
   const selected = videoModel(model)
+  const textPrompt = lockedPrompt(prompt, faceLock)
   if (selected === 'kling-pro') {
     let lastError = 'Fal submit failed'
     for (const falModel of KLING_PRO_T2V_MODELS) {
       try {
         return await falSubmit(falModel, {
-          prompt,
-          duration,
+          prompt: textPrompt,
+          duration: '5',
           aspect_ratio: aspect === 'auto' ? '16:9' : aspect,
           negative_prompt: FACE_NEGATIVE_PROMPT,
+          ...KLING_CFG,
           ...SILENT_VIDEO,
         })
       } catch (caught) {
@@ -204,7 +217,7 @@ async function submitVideoJob(
     throw new Error(lastError)
   }
 
-  return submitHailuo(HAILUO_T2V_MODEL, { prompt }, seconds)
+  return submitHailuo(HAILUO_T2V_MODEL, { prompt: textPrompt }, seconds)
 }
 
 function queuePayload(
@@ -266,7 +279,13 @@ export async function handleGenerate(request: Request) {
     }
 
     const seconds = durationSeconds(body.duration)
-    const cost = costFor(kind, kind === 'video' || kind === 'animate' ? selectedVideoModel : undefined, body.duration || '5')
+    const faceLock = body.faceLock !== false
+    const cost = costFor(
+      kind,
+      kind === 'video' || kind === 'animate' ? selectedVideoModel : undefined,
+      body.duration || '6',
+      Boolean(body.discount),
+    )
     if (user.credits < cost) return json(402, { error: `Not enough credits. Generation needs ${cost}.` })
 
     if (action === 'status') {
@@ -308,7 +327,7 @@ export async function handleGenerate(request: Request) {
         if (!restored) {
           return json(200, { kind, cost, status: 'ERROR', error: 'Fal did not return a restored face image', resultKind: 'video' })
         }
-        const queued = await submitVideoJob(prompt, aspect, selectedVideoModel, seconds, restored)
+        const queued = await submitVideoJob(prompt, aspect, selectedVideoModel, seconds, restored, faceLock)
         return json(200, queuePayload(kind, cost, queued))
       }
 
@@ -355,7 +374,7 @@ export async function handleGenerate(request: Request) {
     }
 
     if (kind === 'video' && !body.imageUrl) {
-      const queued = await submitVideoJob(prompt, aspect, selectedVideoModel, seconds)
+      const queued = await submitVideoJob(prompt, aspect, selectedVideoModel, seconds, undefined, faceLock)
       return json(200, queuePayload(kind, cost, queued))
     }
 
@@ -370,7 +389,7 @@ export async function handleGenerate(request: Request) {
       })
       return json(200, queuePayload(kind, cost, queued))
     }
-    const queued = await submitVideoJob(prompt, aspect, selectedVideoModel, seconds, body.imageUrl)
+    const queued = await submitVideoJob(prompt, aspect, selectedVideoModel, seconds, body.imageUrl, faceLock)
     return json(200, queuePayload(kind, cost, queued))
   } catch (caught) {
     const message = caught instanceof Error ? caught.message : 'Generation failed'

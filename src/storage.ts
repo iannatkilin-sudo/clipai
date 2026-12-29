@@ -1,8 +1,10 @@
+import type { QueuedVideoJob } from './lib/generate'
 import type { GalleryItem, Lang } from './types'
 
 const LANG_KEY = 'clipai-lang'
 const CREDITS_KEY = 'clipai-credits'
 const GALLERY_KEY = 'clipai-gallery'
+const ACTIVE_JOB_KEY = 'clipai-active-job'
 
 export function readLang(): Lang {
   const value = localStorage.getItem(LANG_KEY)
@@ -40,6 +42,30 @@ export function writeGallery(items: GalleryItem[]) {
   } catch {
     // Preview data URLs can exceed the local quota; the in-memory gallery still works.
   }
+}
+
+export function readActiveJob(): QueuedVideoJob | null {
+  try {
+    const raw = localStorage.getItem(ACTIVE_JOB_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as QueuedVideoJob
+    if (!parsed?.request_id || !parsed.status_url || !parsed.response_url || !parsed.model) return null
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+export function writeActiveJob(job: QueuedVideoJob) {
+  try {
+    localStorage.setItem(ACTIVE_JOB_KEY, JSON.stringify(job))
+  } catch {
+    // The in-memory poll still continues if the source photo cannot fit in localStorage.
+  }
+}
+
+export function clearActiveJob() {
+  localStorage.removeItem(ACTIVE_JOB_KEY)
 }
 
 export function readHashView(): { view: 'landing' | 'studio' | 'privacy' | 'terms'; anchor?: string } {

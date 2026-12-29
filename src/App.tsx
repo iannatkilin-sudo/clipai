@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AuthModal } from './AuthModal'
 import { MODELS, PLANS, formatPrice, planPrice, t } from './i18n'
-import { costForMode, requestGeneration } from './lib/generate'
+import { costForMode, discountedCredits, requestGeneration, resumeGeneration, VIDEO_TIMEOUT_MS, type QueuedVideoJob } from './lib/generate'
 import { fetchProfile, spendProfileCredits } from './lib/profile'
 import { supabase } from './lib/supabase'
 import { downloadResult, samplePhotoUrl, toModelImageUrl } from './media'
 import { buildShortScript, enhancePrompt, promptLanguage } from './prompt'
-import { readGallery, readHashView, readLang, writeGallery, writeHash, writeLang } from './storage'
+import { clearActiveJob, readActiveJob, readGallery, readHashView, readLang, writeActiveJob, writeGallery, writeHash, writeLang } from './storage'
 import type {
   Aspect,
   BillPeriod,
@@ -70,6 +70,18 @@ function sceneStep(progress: number) {
   if (progress < 34) return 0
   if (progress < 67) return 1
   return 2
+}
+
+function formatClock(ms: number) {
+  const total = Math.max(0, Math.floor(ms / 1000))
+  const minutes = Math.floor(total / 60)
+  const seconds = total % 60
+  return `${minutes}:${String(seconds).padStart(2, '0')}`
+}
+
+function defaultDuration(model: ModelId): Duration {
+  if (model === 'hailuo') return '6s'
+  return '5s'
 }
 
 export default function App() {
@@ -614,12 +626,14 @@ function Studio({
   const available = useMemo(() => modelsFor(mode), [mode])
   const [model, setModel] = useState<ModelId>(available[0].id)
   const [aspect, setAspect] = useState<Aspect>('9:16')
-  const [duration, setDuration] = useState<Duration>('5s')
+  const [duration, setDuration] = useState<Duration>('6s')
   const [photoUrl, setPhotoUrl] = useState<string>()
   const [photoName, setPhotoName] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [renderingVideo, setRenderingVideo] = useState(false)
   const [progress, setProgress] = useState(0)
+  const [elapsedMs, setElapsedMs] = useState(0)
+  const [renderStartedAt, setRenderStartedAt] = useState<number | null>(null)
   const [error, setError] = useState<'prompt' | 'photo' | 'credits' | 'enhance' | 'spend' | 'generate' | ''>('')
   const [spendError, setSpendError] = useState('')
   const [generateError, setGenerateError] = useState('')
@@ -629,8 +643,11 @@ function Studio({
   const [seedLock, setSeedLock] = useState(false)
   const [lockedSeed, setLockedSeed] = useState<number | null>(null)
   const [faceRestore, setFaceRestore] = useState(false)
+  const [faceLock, setFaceLock] = useState(true)
   const timer = useRef<number | null>(null)
+  const resumeStarted = useRef(false)
   const generateCost = costForMode(mode, model, duration)
+  const showDuration = (mode === 'i2v' || mode === 't2v' || mode === 'short') && model === 'hailuo'
 
   useEffect(() => {
     if (!available.some((item) => item.id === model)) {
@@ -645,6 +662,18 @@ function Studio({
   }, [])
 
   useEffect(() => {
+    if (!renderingVideo || !renderStartedAt) return
+    const tick = () => {
+      const elapsed = Date.now() - renderStartedAt
+      setElapsedMs(elapsed)
+      setProgress(Math.min(95, Math.max(8, Math.round((elapsed / VIDEO_TIMEOUT_MS) * 100))))
+    }
+    tick()
+    const id = window.setInterval(tick, 1000)
+    return () => window.clearInterval(id)
+  }, [renderingVideo, renderStartedAt])
+
+  useEffect(() => {
     if (photoName === 'sample') setPhotoUrl(samplePhotoUrl(lang))
     setEnhanceNote('')
   }, [lang, photoName])
@@ -655,7 +684,9 @@ function Studio({
 
   const changeMode = (next: StudioMode) => {
     setMode(next)
-    setModel(modelsFor(next)[0].id)
+    const nextModel = modelsFor(next)[0].id
+    setModel(nextModel)
+    setDuration(defaultDuration(nextModel))
     if (next === 'short' || next === 'storyboard') setAspect('9:16')
     setError('')
     setGenerateError('')
@@ -721,15 +752,58 @@ function Studio({
     }
   }
 
-  const runGenerate = async (kind: 'image' | 'video' | 'voice' | 'storyboard' | 'animate', extra?: { imageUrl?: string; prompt?: string }) => {
+  const persistQueuedJob = (job: QueuedVideoJob) => {
+    writeActiveJob(job)
+    setRenderingVideo(true)
+    setRenderStartedAt(job.startedAt)
+  }
+
+  const showVideoResult = (
+    resultUrl: string,
+    nextPrompt: string,
+    selectedModel: ModelId,
+    sourceUrl?: string,
+    cost?: number,
+  ) => {
+    const item: GalleryItem = {
+      id: `${Date.now()}`,
+      createdAt: Date.now(),
+      mode: mode === 'i2v' || sourceUrl ? 'i2v' : mode,
+      model: selectedModel,
+      prompt: nextPrompt,
+      aspect,
+      duration,
+      previewUrl: sourceUrl || resultUrl,
+      resultUrl,
+      resultKind: 'video',
+      sourceName: photoName,
+      sourceUrl,
+      cost,
+      seed: lockedSeed,
+    }
+    const nextGallery = [item, ...gallery].slice(0, 12)
+    setGallery(nextGallery)
+    writeGallery(nextGallery)
+    setActiveId(item.id)
+    setProgress(100)
+    return item
+  }
+
+  const runGenerate = async (
+    kind: 'image' | 'video' | 'voice' | 'storyboard' | 'animate',
+    extra?: { imageUrl?: string; prompt?: string; discount?: boolean; mode?: StudioMode; model?: ModelId; duration?: Duration },
+  ) => {
     const nextPrompt = (extra?.prompt ?? prompt).trim()
+    const nextMode = extra?.mode ?? mode
+    const nextDuration = extra?.duration ?? duration
     const selectedModel =
-      kind === 'animate' && model !== 'live-portrait' && model !== 'hailuo' && model !== 'kling-pro' ? 'live-portrait' : model
+      extra?.model ||
+      (kind === 'animate' && model !== 'live-portrait' && model !== 'hailuo' && model !== 'kling-pro' ? 'live-portrait' : model)
     if (!nextPrompt) {
       setError('prompt')
       return null
     }
-    if ((mode === 'i2v' || kind === 'animate') && !(extra?.imageUrl || photoUrl)) {
+    if ((nextMode === 'i2v' || kind === 'animate') && !(extra?.imageUrl || photoUrl)) {
       setError('photo')
       return null
     }
@@ -738,7 +812,7 @@ function Studio({
       return null
     }
 
-    const cost = costForMode(kind === 'animate' ? 'i2v' : mode, selectedModel, duration)
+    const cost = costForMode(kind === 'animate' ? 'i2v' : nextMode, selectedModel, nextDuration, Boolean(extra?.discount))
     let currentCredits = credits
     try {
       const profile = await fetchProfile(userId)
@@ -756,27 +830,28 @@ function Studio({
       return null
     }
 
-    const rawImage = extra?.imageUrl || (mode === 'i2v' || kind === 'animate' ? photoUrl : undefined)
+    const rawImage = extra?.imageUrl || (nextMode === 'i2v' || kind === 'animate' ? photoUrl : undefined)
     const imageUrl = rawImage ? await toModelImageUrl(rawImage) : undefined
     const result = await requestGeneration(
       {
         kind,
         model: selectedModel,
         prompt: nextPrompt,
-        aspect: mode === 'i2v' || kind === 'animate' ? 'auto' : aspect,
-        duration,
+        aspect: nextMode === 'i2v' || kind === 'animate' ? 'auto' : aspect,
+        duration: nextDuration,
         lang,
         seed: currentSeed(),
         imageUrl,
-        faceRestore: (mode === 'i2v' || kind === 'animate') && faceRestore,
+        faceRestore: (nextMode === 'i2v' || kind === 'animate') && faceRestore,
+        faceLock,
+        discount: Boolean(extra?.discount),
       },
-      () => setRenderingVideo(true),
+      persistQueuedJob,
     )
     if (!result.url && !(result.frames && result.frames.length > 0)) {
       throw new Error(result.error || copy.generateFail)
     }
-    await chargeAfterResult(result.cost, currentCredits)
-    return result
+    return { result, currentCredits, selectedModel, imageUrl, cost }
   }
 
   const generate = async () => {
@@ -795,12 +870,13 @@ function Studio({
     }, 400)
 
     try {
-      const result = await runGenerate(kind)
-      if (!result) {
+      const generated = await runGenerate(kind)
+      if (!generated) {
         setBusy(false)
         if (timer.current) window.clearInterval(timer.current)
         return
       }
+      const { result, currentCredits, imageUrl, cost } = generated
       const frames = result.frames?.map((frame) => ({ url: frame.url, caption: frame.caption }))
       const previewUrl = frames?.[0]?.url || result.url || ''
       const item: GalleryItem = {
@@ -811,10 +887,12 @@ function Studio({
         prompt: prompt.trim(),
         aspect,
         duration,
-        previewUrl,
+        previewUrl: imageUrl || previewUrl,
         resultUrl: result.url || previewUrl,
         resultKind: result.resultKind,
         sourceName: photoName,
+        sourceUrl: imageUrl,
+        cost,
         script: mode === 'short' || mode === 'storyboard' ? buildShortScript(prompt.trim(), lang) : undefined,
         frames,
         seed: result.seed ?? lockedSeed,
@@ -824,15 +902,111 @@ function Studio({
       writeGallery(nextGallery)
       setActiveId(item.id)
       setProgress(100)
+      clearActiveJob()
+      await chargeAfterResult(result.cost || cost, currentCredits)
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : String(caught)
       console.error(message)
       setError('generate')
       setGenerateError(message || copy.generateFail)
+      if (!message.includes('timed out')) clearActiveJob()
     } finally {
       if (timer.current) window.clearInterval(timer.current)
       setBusy(false)
       setRenderingVideo(false)
+      setRenderStartedAt(null)
+    }
+  }
+
+  const resumeActiveJob = async (job: QueuedVideoJob) => {
+    if (!userId || busy) return
+    setBusy(true)
+    setRenderingVideo(true)
+    setRenderStartedAt(job.startedAt)
+    setError('')
+    setGenerateError('')
+    setPrompt(job.prompt)
+    try {
+      const profile = await fetchProfile(userId)
+      setCredits(profile.credits)
+      const result = await resumeGeneration(job, persistQueuedJob)
+      if (!result.url) throw new Error(result.error || copy.generateFail)
+      const payload = job.payload
+      const selectedModel = (typeof payload.model === 'string' ? payload.model : model) as ModelId
+      const sourceUrl = typeof payload.imageUrl === 'string' ? payload.imageUrl : undefined
+      showVideoResult(result.url, job.prompt, selectedModel, sourceUrl, result.cost || job.cost)
+      clearActiveJob()
+      await chargeAfterResult(result.cost || job.cost, profile.credits)
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : String(caught)
+      console.error(message)
+      setError('generate')
+      setGenerateError(message || copy.generateFail)
+      if (!message.includes('timed out')) clearActiveJob()
+    } finally {
+      setBusy(false)
+      setRenderingVideo(false)
+      setRenderStartedAt(null)
+    }
+  }
+
+  useEffect(() => {
+    if (!authReady || !userId || resumeStarted.current) return
+    const job = readActiveJob()
+    if (!job) return
+    resumeStarted.current = true
+    void resumeActiveJob(job)
+  }, [authReady, userId])
+
+  const redoWithDiscount = async () => {
+    if (!active || active.resultKind !== 'video' || busy) return
+    const source = active.sourceUrl || photoUrl
+    if (active.mode === 'i2v' && !source) {
+      setError('photo')
+      return
+    }
+    setBusy(true)
+    setRenderingVideo(false)
+    setError('')
+    setGenerateError('')
+    setProgress(8)
+    try {
+      setPrompt(active.prompt)
+      setMode(active.mode)
+      setModel(active.model)
+      setDuration(active.duration)
+      if (source) {
+        setPhotoUrl(source)
+        setPhotoName(active.sourceName || photoName)
+      }
+      const generated = await runGenerate('video', {
+        prompt: active.prompt,
+        imageUrl: active.mode === 'i2v' ? source : undefined,
+        discount: true,
+        mode: active.mode,
+        model: active.model,
+        duration: active.duration,
+      })
+      if (!generated?.result.url) return
+      showVideoResult(
+        generated.result.url,
+        active.prompt,
+        generated.selectedModel,
+        generated.imageUrl,
+        generated.cost,
+      )
+      clearActiveJob()
+      await chargeAfterResult(generated.result.cost || generated.cost, generated.currentCredits)
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : String(caught)
+      console.error(message)
+      setError('generate')
+      setGenerateError(message || copy.generateFail)
+      if (!message.includes('timed out')) clearActiveJob()
+    } finally {
+      setBusy(false)
+      setRenderingVideo(false)
+      setRenderStartedAt(null)
     }
   }
 
@@ -841,13 +1015,14 @@ function Studio({
     setBusy(true)
     setError('')
     try {
-      const result = await runGenerate('image', { prompt: active.frames[index].caption })
-      if (!result?.url) return
-      const frames = active.frames.map((frame, frameIndex) => (frameIndex === index ? { ...frame, url: result.url! } : frame))
+      const generated = await runGenerate('image', { prompt: active.frames[index].caption })
+      if (!generated?.result.url) return
+      const frames = active.frames.map((frame, frameIndex) => (frameIndex === index ? { ...frame, url: generated.result.url! } : frame))
       const nextItem = { ...active, frames, previewUrl: frames[0].url, resultUrl: frames[0].url }
       const nextGallery = gallery.map((item) => (item.id === active.id ? nextItem : item))
       setGallery(nextGallery)
       writeGallery(nextGallery)
+      await chargeAfterResult(generated.result.cost || generated.cost, generated.currentCredits)
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : String(caught)
       console.error(message)
@@ -864,8 +1039,8 @@ function Studio({
     setRenderingVideo(false)
     setError('')
     try {
-      const result = await runGenerate('animate', { imageUrl: frameUrl, prompt: caption || prompt })
-      if (!result?.url) return
+      const generated = await runGenerate('animate', { imageUrl: frameUrl, prompt: caption || prompt })
+      if (!generated?.result.url) return
       const item: GalleryItem = {
         id: `${Date.now()}`,
         createdAt: Date.now(),
@@ -875,14 +1050,18 @@ function Studio({
         aspect,
         duration,
         previewUrl: frameUrl,
-        resultUrl: result.url,
+        resultUrl: generated.result.url,
         resultKind: 'video',
+        sourceUrl: frameUrl,
+        cost: generated.cost,
         seed: lockedSeed,
       }
       const nextGallery = [item, ...gallery].slice(0, 12)
       setGallery(nextGallery)
       writeGallery(nextGallery)
       setActiveId(item.id)
+      clearActiveJob()
+      await chargeAfterResult(generated.result.cost || generated.cost, generated.currentCredits)
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : String(caught)
       console.error(message)
@@ -958,7 +1137,15 @@ function Studio({
         {available.length > 0 && (
           <div className="field">
             <label htmlFor="model">{copy.modelLabel}</label>
-            <select id="model" value={model} onChange={(event) => setModel(event.target.value as ModelId)}>
+            <select
+              id="model"
+              value={model}
+              onChange={(event) => {
+                const nextModel = event.target.value as ModelId
+                setModel(nextModel)
+                setDuration(defaultDuration(nextModel))
+              }}
+            >
               {available.map((item) => (
                 <option key={item.id} value={item.id}>
                   {copy[item.nameKey]}
@@ -967,6 +1154,7 @@ function Studio({
             </select>
           </div>
         )}
+        {mode === 'i2v' && model === 'live-portrait' && <div className="model-badge">{copy.livePortraitBadge}</div>}
         {mode !== 'voice' && mode !== 'i2v' && (
           <div className="field">
             <label htmlFor="aspect">{copy.aspectLabel}</label>
@@ -978,6 +1166,15 @@ function Studio({
           </div>
         )}
         {mode === 'i2v' && <p className="muted">{copy.aspectOriginal}</p>}
+        {(mode === 'i2v' || mode === 't2v' || mode === 'short') && (
+          <label className="seed-lock">
+            <input type="checkbox" checked={faceLock} onChange={(event) => setFaceLock(event.target.checked)} />
+            <span>
+              <strong>{copy.faceLock}</strong>
+              <small>{copy.faceLockHint}</small>
+            </span>
+          </label>
+        )}
         {mode === 'i2v' && (
           <label className="seed-lock">
             <input type="checkbox" checked={faceRestore} onChange={(event) => setFaceRestore(event.target.checked)} />
@@ -987,12 +1184,11 @@ function Studio({
             </span>
           </label>
         )}
-        {(mode === 'i2v' || mode === 't2v' || mode === 'short') && (
+        {showDuration && (
           <div className="field">
             <label htmlFor="duration">{copy.durationLabel}</label>
-            <select id="duration" value={duration} onChange={(event) => setDuration(event.target.value as Duration)}>
-              <option value="5s">{copy.duration5}</option>
-              <option value="8s">{copy.duration8}</option>
+            <select id="duration" value={duration === '10s' ? '10s' : '6s'} onChange={(event) => setDuration(event.target.value as Duration)}>
+              <option value="6s">{copy.duration6}</option>
               <option value="10s">{copy.duration10}</option>
             </select>
           </div>
@@ -1090,6 +1286,9 @@ function Studio({
             <p className="muted">
               {renderingVideo ? copy.renderingVideo : mode === 'short' ? copy.sceneProgress : copy.progressLabel}: {progress}%
             </p>
+            {renderingVideo && (
+              <p className="render-timer">{copy.renderTimer(formatClock(elapsedMs), formatClock(VIDEO_TIMEOUT_MS))}</p>
+            )}
             <div className="progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
               <span style={{ width: `${progress}%` }} />
             </div>
@@ -1160,6 +1359,11 @@ function Studio({
               <button className="btn btn-ghost" onClick={() => repeat(active)}>
                 {copy.repeat}
               </button>
+              {active.resultKind === 'video' && (
+                <button className="btn btn-primary" type="button" onClick={() => void redoWithDiscount()}>
+                  {copy.redoDiscount(discountedCredits(active.cost || costForMode(active.mode, active.model, active.duration)))}
+                </button>
+              )}
               <button className="btn btn-danger" type="button" onClick={() => deleteItem(active.id)}>
                 <TrashIcon />
                 {copy.deleteItem}

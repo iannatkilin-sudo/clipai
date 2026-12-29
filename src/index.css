@@ -844,6 +844,24 @@ main {
   background: linear-gradient(90deg, var(--violet), var(--cyan));
 }
 
+.model-badge {
+  display: inline-flex;
+  margin: -4px 0 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  background: rgba(16, 185, 129, 0.12);
+  color: #a7f3d0;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.render-timer {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
 .scene-steps {
   list-style: none;
   margin: 8px 0 16px;
