@@ -4,11 +4,12 @@ export const maxDuration = 300
 
 // Vercel serverless entry for Fal.ai generation.
 // Image / storyboard: fal-ai/flux/schnell
-// Text → video: fal-ai/minimax/hailuo-02/standard/text-to-video, fal-ai/kling-video/v2.5-turbo/pro/text-to-video
-// Photo → video: fal-ai/live-portrait, fal-ai/minimax/hailuo-02/standard/image-to-video, fal-ai/kling-video/v2.5-turbo/pro/image-to-video
+// Text → video: fal-ai/minimax/hailuo-02/standard/text-to-video, fal-ai/kling-video/v2.1/pro/text-to-video
+// Photo → video: fal-ai/minimax/hailuo-02/standard/image-to-video, fal-ai/kling-video/v2.1/pro/image-to-video, fal-ai/live-portrait
 // Face Restore: fal-ai/codeformer
 // Video audio is disabled with generate_audio: false
-// Hailuo receives duration "6" or "10". Kling 2.5 Turbo Pro receives duration "5" and cfg_scale 0.95.
+// Hailuo receives duration "6" or "10". Kling v2.1 Pro receives duration "5" and cfg_scale 0.95.
+// End Frame Lock sends tail_image_url: image_url to Kling and end_image_url: image_url to Hailuo so the last frame matches the source photo.
 // Video jobs use Fal queue submit + status polling so each Vercel request stays short.
 // Status polling uses Fal's status_url and response_url. If they are missing, the base model queue URL is used.
 // action === "status" always GETs status_url with Authorization: Key FAL_KEY and no body.

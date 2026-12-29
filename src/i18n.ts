@@ -77,7 +77,7 @@ const ru = {
   modelKlingPro: 'Kling Pro — Максимум сходства лица',
   modelLivePortrait: 'Бережный портрет — LivePortrait (4 кредита)',
   modelHailuo: 'Живое видео — Hailuo 02 Standard',
-  modelKlingProVip: 'VIP Кино-качество — Kling 2.5 Turbo Pro (5 сек — 24 кредита)',
+  modelKlingProVip: 'VIP Кино-качество — Kling v2.1 Pro (5 сек — 24 кредита)',
   modelSeedance: 'Seedance 2.0 — Лидер сходства лица (25 кредитов)',
   modelKlingV3: 'Kling v3 Pro — Эталон физики и мимики (20 кредитов)',
   modelVeoFast: 'Veo 3.1 Fast — Живая камера и естественный свет (18 кредитов)',
@@ -92,6 +92,8 @@ const ru = {
   livePortraitBadge: '~2 сек, 100% сходство лица',
   faceLock: 'Строгая фиксация лица (Strict Face Lock)',
   faceLockHint: 'Запрещает менять геометрию лица и держит cfg_scale 0.95, чтобы черты оставались как на исходном фото.',
+  endFrameLock: 'Возврат в исходный кадр в конце (Без искажения финала)',
+  endFrameLockHint: 'Последний кадр возвращается к исходной фотографии, без искажения финала.',
   redoDiscount: (n: number) => `Переделать со скидкой 25% (−${n} кредитов)`,
   renderTimer: (elapsed: string, total: string) => `${elapsed} / ${total}`,
   modelSeedanceBody: 'Максимально сохраняет лицо и внешность человека с исходного фото.',
@@ -297,7 +299,7 @@ const en: typeof ru = {
   modelKlingPro: 'Kling Pro — Maximum face likeness',
   modelLivePortrait: 'Gentle portrait — LivePortrait (4 credits)',
   modelHailuo: 'Live video — Hailuo 02 Standard',
-  modelKlingProVip: 'VIP cinema quality — Kling 2.5 Turbo Pro (5 sec — 24 credits)',
+  modelKlingProVip: 'VIP cinema quality — Kling v2.1 Pro (5 sec — 24 credits)',
   modelSeedance: 'Seedance 2.0 — Face likeness leader (25 credits)',
   modelKlingV3: 'Kling v3 Pro — Physics and expression standard (20 credits)',
   modelVeoFast: 'Veo 3.1 Fast — Live camera and natural light (18 credits)',
@@ -312,6 +314,8 @@ const en: typeof ru = {
   livePortraitBadge: '~2 sec, 100% face likeness',
   faceLock: 'Strict Face Lock',
   faceLockHint: 'Blocks facial geometry changes and keeps cfg_scale 0.95 so the features stay as in the source photo.',
+  endFrameLock: 'Return to the source frame at the end (No distorted finale)',
+  endFrameLockHint: 'The last frame returns to the source photo, without a distorted ending.',
   redoDiscount: (n: number) => `Redo with 25% off (−${n} credits)`,
   renderTimer: (elapsed: string, total: string) => `${elapsed} / ${total}`,
   modelSeedanceBody: 'Keeps the face and likeness of the person from the source photo as closely as possible.',
@@ -462,9 +466,9 @@ export const MODELS: {
   cost: number
   modes: StudioMode[]
 }[] = [
-  { id: 'live-portrait', nameKey: 'modelLivePortrait', bodyKey: 'modelLivePortraitBody', speed: 'speedFast', cost: 4, modes: ['i2v'] },
   { id: 'hailuo', nameKey: 'modelHailuo', bodyKey: 'modelHailuoBody', speed: 'speedBalanced', cost: 18, modes: ['short', 't2v', 'i2v'] },
   { id: 'kling-pro', nameKey: 'modelKlingProVip', bodyKey: 'modelKlingProVipBody', speed: 'speedStudio', cost: 24, modes: ['short', 't2v', 'i2v'] },
+  { id: 'live-portrait', nameKey: 'modelLivePortrait', bodyKey: 'modelLivePortraitBody', speed: 'speedFast', cost: 4, modes: ['i2v'] },
   { id: 'flux', nameKey: 'modelFlux', bodyKey: 'modelFluxBody', speed: 'speedBalanced', cost: 2, modes: ['t2i', 'storyboard'] },
   { id: 'eleven', nameKey: 'modelVoice', bodyKey: 'modelVoiceBody', speed: 'speedFast', cost: 3, modes: ['voice'] },
 ]

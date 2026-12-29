@@ -644,6 +644,7 @@ function Studio({
   const [lockedSeed, setLockedSeed] = useState<number | null>(null)
   const [faceRestore, setFaceRestore] = useState(false)
   const [faceLock, setFaceLock] = useState(true)
+  const [endFrameLock, setEndFrameLock] = useState(true)
   const timer = useRef<number | null>(null)
   const resumeStarted = useRef(false)
   const generateCost = costForMode(mode, model, duration)
@@ -798,7 +799,7 @@ function Studio({
     const nextDuration = extra?.duration ?? duration
     const selectedModel =
       extra?.model ||
-      (kind === 'animate' && model !== 'live-portrait' && model !== 'hailuo' && model !== 'kling-pro' ? 'live-portrait' : model)
+      (kind === 'animate' && model !== 'live-portrait' && model !== 'hailuo' && model !== 'kling-pro' ? 'hailuo' : model)
     if (!nextPrompt) {
       setError('prompt')
       return null
@@ -844,6 +845,7 @@ function Studio({
         imageUrl,
         faceRestore: (nextMode === 'i2v' || kind === 'animate') && faceRestore,
         faceLock,
+        endFrameLock: (nextMode === 'i2v' || kind === 'animate') && endFrameLock,
         discount: Boolean(extra?.discount),
       },
       persistQueuedJob,
@@ -1172,6 +1174,15 @@ function Studio({
             <span>
               <strong>{copy.faceLock}</strong>
               <small>{copy.faceLockHint}</small>
+            </span>
+          </label>
+        )}
+        {mode === 'i2v' && (
+          <label className="seed-lock">
+            <input type="checkbox" checked={endFrameLock} onChange={(event) => setEndFrameLock(event.target.checked)} />
+            <span>
+              <strong>{copy.endFrameLock}</strong>
+              <small>{copy.endFrameLockHint}</small>
             </span>
           </label>
         )}
