@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AuthModal } from './AuthModal'
 import { MODELS, PLANS, formatPrice, planPrice, t } from './i18n'
+import { CREDIT_COSTS, costForMode, requestGeneration } from './lib/generate'
 import { fetchProfile, spendProfileCredits } from './lib/profile'
 import { supabase } from './lib/supabase'
-import { downloadResult, renderPreview, samplePhotoUrl } from './media'
+import { downloadResult, samplePhotoUrl } from './media'
 import { buildShortScript, enhancePrompt, promptLanguage } from './prompt'
 import { readGallery, readHashView, readLang, writeGallery, writeHash, writeLang } from './storage'
 import type {
@@ -21,12 +22,37 @@ import type {
   View,
 } from './types'
 
-const GENERATE_COST = 10
-const RENDER_MS = 3000
-const SHORT_RENDER_MS = 4200
-
 function modelsFor(mode: StudioMode) {
   return MODELS.filter((model) => model.modes.includes(mode))
+}
+
+function newSeed() {
+  return Math.floor(Math.random() * 1_000_000_000)
+}
+
+function templatePrompt(id: 'ugc' | 'reels' | 'trailer' | 'animate', lang: Lang) {
+  if (lang === 'ru') {
+    if (id === 'ugc') {
+      return 'UGC-обзор товара: человек в кадре держит продукт у окна, естественный дневной свет, честная реакция, крупные планы фактуры и короткий призыв попробовать.'
+    }
+    if (id === 'reels') {
+      return 'Вертикальная реклама для Reels / Shorts: хук в первую секунду, динамичный монтажный ритм, продукт в центре, яркий контровой свет и финальный кадр с оффером.'
+    }
+    if (id === 'trailer') {
+      return 'Кинематографичный трейлер: широкий план, медленный наезд 35 мм, дымка, объёмный свет, драматичная пауза и финальный титр.'
+    }
+    return 'Оживи фото: сохрани лицо и композицию исходного кадра, добавь лёгкое движение камеры, естественное моргание и мягкий свет.'
+  }
+  if (id === 'ugc') {
+    return 'UGC product review: a person holds the product by a window, natural daylight, honest reaction, close texture shots, and a short call to try it.'
+  }
+  if (id === 'reels') {
+    return 'Vertical Reels / Shorts ad: a hook in the first second, punchy pacing, product in the center, bright rim light, and a final offer frame.'
+  }
+  if (id === 'trailer') {
+    return 'Cinematic trailer: wide establishing shot, slow 35mm push-in, haze, volumetric light, a dramatic pause, and a final title card.'
+  }
+  return 'Animate this photo: keep the face and composition, add a gentle camera move, natural blinking, and soft light.'
 }
 
 function sceneStep(progress: number) {
@@ -582,12 +608,16 @@ function Studio({
   const [photoName, setPhotoName] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState(0)
-  const [error, setError] = useState<'prompt' | 'photo' | 'credits' | 'enhance' | 'spend' | ''>('')
+  const [error, setError] = useState<'prompt' | 'photo' | 'credits' | 'enhance' | 'spend' | 'generate' | ''>('')
   const [spendError, setSpendError] = useState('')
+  const [generateError, setGenerateError] = useState('')
   const [enhanceNote, setEnhanceNote] = useState('')
   const [gallery, setGallery] = useState<GalleryItem[]>(() => readGallery())
   const [activeId, setActiveId] = useState<string | null>(gallery[0]?.id ?? null)
+  const [seedLock, setSeedLock] = useState(false)
+  const [lockedSeed, setLockedSeed] = useState<number | null>(null)
   const timer = useRef<number | null>(null)
+  const generateCost = costForMode(mode)
 
   useEffect(() => {
     if (!available.some((item) => item.id === model)) {
@@ -612,7 +642,25 @@ function Studio({
 
   const changeMode = (next: StudioMode) => {
     setMode(next)
-    if (next === 'short') setAspect('9:16')
+    if (next === 'short' || next === 'storyboard') setAspect('9:16')
+    setError('')
+    setGenerateError('')
+  }
+
+  const currentSeed = () => {
+    if (!seedLock) return null
+    if (lockedSeed != null) return lockedSeed
+    const seed = newSeed()
+    setLockedSeed(seed)
+    return seed
+  }
+
+  const applyTemplate = (id: 'ugc' | 'reels' | 'trailer' | 'animate') => {
+    setPrompt(templatePrompt(id, lang))
+    if (id === 'animate') changeMode('i2v')
+    if (id === 'reels') changeMode('storyboard')
+    if (id === 'trailer') changeMode('t2v')
+    if (id === 'ugc') changeMode('t2v')
     setError('')
   }
 
@@ -638,81 +686,174 @@ function Studio({
     setEnhanceNote(copy.enhancedNote)
   }
 
-  const generate = async () => {
-    setError('')
-    setSpendError('')
-    setEnhanceNote('')
-    if (busy) return
-    if (!prompt.trim()) {
-      setError('prompt')
-      return
-    }
-    if (mode === 'i2v' && !photoUrl) {
-      setError('photo')
-      return
-    }
-    if (!userId) {
-      onRequireAuth()
-      return
-    }
-    if (credits < GENERATE_COST) {
-      setError('credits')
-      return
-    }
-
+  const chargeAfterResult = async (cost: number, currentCredits: number) => {
+    if (!userId) return
     try {
-      const profile = await spendProfileCredits(userId, GENERATE_COST, credits)
+      const profile = await spendProfileCredits(userId, cost, currentCredits)
       setCredits(profile.credits)
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : String(caught)
-      if (message === 'insufficient') {
-        setError('credits')
-        return
-      }
       console.error(message)
       setError('spend')
       setSpendError(message)
-      return
+    }
+  }
+
+  const runGenerate = async (kind: 'image' | 'video' | 'voice' | 'storyboard' | 'animate', extra?: { imageUrl?: string; prompt?: string }) => {
+    const nextPrompt = (extra?.prompt ?? prompt).trim()
+    if (!nextPrompt) {
+      setError('prompt')
+      return null
+    }
+    if ((mode === 'i2v' || kind === 'animate') && !(extra?.imageUrl || photoUrl)) {
+      setError('photo')
+      return null
+    }
+    if (!userId) {
+      onRequireAuth()
+      return null
     }
 
-    const renderMs = mode === 'short' ? SHORT_RENDER_MS : RENDER_MS
-    setBusy(true)
-    setProgress(8)
-    const started = Date.now()
-    timer.current = window.setInterval(() => {
-      const ratio = Math.min(1, (Date.now() - started) / renderMs)
-      setProgress(Math.max(8, Math.round(ratio * 100)))
-    }, 80)
+    const cost = kind === 'image' ? CREDIT_COSTS.image : kind === 'voice' ? CREDIT_COSTS.voice : kind === 'storyboard' ? CREDIT_COSTS.storyboard : CREDIT_COSTS.video
+    let currentCredits = credits
+    try {
+      const profile = await fetchProfile(userId)
+      currentCredits = profile.credits
+      setCredits(profile.credits)
+      if (profile.credits < cost) {
+        setError('credits')
+        return null
+      }
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : String(caught)
+      console.error(message)
+      setError('generate')
+      setGenerateError(message)
+      return null
+    }
 
-    await new Promise((resolve) => window.setTimeout(resolve, renderMs))
-    if (timer.current) window.clearInterval(timer.current)
-
-    const script = mode === 'short' ? buildShortScript(prompt.trim(), lang) : undefined
-    const previewUrl = await renderPreview({
-      prompt: prompt.trim(),
-      mode,
-      aspect,
-      lang,
-      sourceUrl: mode === 'i2v' ? photoUrl : undefined,
-    })
-    const item: GalleryItem = {
-      id: `${Date.now()}`,
-      createdAt: Date.now(),
-      mode,
-      model,
-      prompt: prompt.trim(),
+    const result = await requestGeneration({
+      kind,
+      prompt: nextPrompt,
       aspect,
       duration,
-      previewUrl,
-      sourceName: photoName,
-      script,
+      lang,
+      seed: currentSeed(),
+      imageUrl: extra?.imageUrl || (mode === 'i2v' || kind === 'animate' ? photoUrl : undefined),
+    })
+    await chargeAfterResult(result.cost, currentCredits)
+    return result
+  }
+
+  const generate = async () => {
+    setError('')
+    setSpendError('')
+    setGenerateError('')
+    setEnhanceNote('')
+    if (busy) return
+
+    const kind = mode === 't2i' ? 'image' : mode === 'voice' ? 'voice' : mode === 'storyboard' ? 'storyboard' : 'video'
+    setBusy(true)
+    setProgress(8)
+    timer.current = window.setInterval(() => {
+      setProgress((value) => Math.min(92, value + 3))
+    }, 400)
+
+    try {
+      const result = await runGenerate(kind)
+      if (!result) {
+        setBusy(false)
+        if (timer.current) window.clearInterval(timer.current)
+        return
+      }
+      const frames = result.frames?.map((frame) => ({ url: frame.url, caption: frame.caption }))
+      const previewUrl = frames?.[0]?.url || result.url || ''
+      const item: GalleryItem = {
+        id: `${Date.now()}`,
+        createdAt: Date.now(),
+        mode,
+        model,
+        prompt: prompt.trim(),
+        aspect,
+        duration,
+        previewUrl,
+        resultUrl: result.url || previewUrl,
+        resultKind: result.resultKind,
+        sourceName: photoName,
+        script: mode === 'short' || mode === 'storyboard' ? buildShortScript(prompt.trim(), lang) : undefined,
+        frames,
+        seed: result.seed ?? lockedSeed,
+      }
+      const nextGallery = [item, ...gallery].slice(0, 12)
+      setGallery(nextGallery)
+      writeGallery(nextGallery)
+      setActiveId(item.id)
+      setProgress(100)
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : String(caught)
+      console.error(message)
+      setError('generate')
+      setGenerateError(message || copy.generateFail)
+    } finally {
+      if (timer.current) window.clearInterval(timer.current)
+      setBusy(false)
     }
-    const nextGallery = [item, ...gallery].slice(0, 12)
-    setGallery(nextGallery)
-    writeGallery(nextGallery)
-    setActiveId(item.id)
-    setProgress(100)
-    setBusy(false)
+  }
+
+  const regenerateFrame = async (index: number) => {
+    if (!active?.frames || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const result = await runGenerate('image', { prompt: active.frames[index].caption })
+      if (!result?.url) return
+      const frames = active.frames.map((frame, frameIndex) => (frameIndex === index ? { ...frame, url: result.url! } : frame))
+      const nextItem = { ...active, frames, previewUrl: frames[0].url, resultUrl: frames[0].url }
+      const nextGallery = gallery.map((item) => (item.id === active.id ? nextItem : item))
+      setGallery(nextGallery)
+      writeGallery(nextGallery)
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : String(caught)
+      console.error(message)
+      setError('generate')
+      setGenerateError(message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const animateFrame = async (frameUrl: string, caption: string) => {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const result = await runGenerate('animate', { imageUrl: frameUrl, prompt: caption || prompt })
+      if (!result?.url) return
+      const item: GalleryItem = {
+        id: `${Date.now()}`,
+        createdAt: Date.now(),
+        mode: 'i2v',
+        model,
+        prompt: caption || prompt.trim(),
+        aspect,
+        duration,
+        previewUrl: frameUrl,
+        resultUrl: result.url,
+        resultKind: 'video',
+        seed: lockedSeed,
+      }
+      const nextGallery = [item, ...gallery].slice(0, 12)
+      setGallery(nextGallery)
+      writeGallery(nextGallery)
+      setActiveId(item.id)
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : String(caught)
+      console.error(message)
+      setError('generate')
+      setGenerateError(message)
+    } finally {
+      setBusy(false)
+    }
   }
 
   const repeat = (item: GalleryItem) => {
@@ -735,12 +876,29 @@ function Studio({
           <label htmlFor="mode">{copy.modeLabel}</label>
           <select id="mode" value={mode} onChange={(event) => changeMode(event.target.value as StudioMode)}>
             <option value="short">{copy.modeShort}</option>
+            <option value="storyboard">{copy.modeStoryboard}</option>
             <option value="t2v">{copy.modeT2v}</option>
             <option value="i2v">{copy.modeI2v}</option>
             <option value="t2i">{copy.modeT2i}</option>
             <option value="voice">{copy.modeVoice}</option>
           </select>
         </div>
+        {mode === 'storyboard' && <p className="muted">{copy.storyboardHint}</p>}
+        <label className="seed-lock">
+          <input
+            type="checkbox"
+            checked={seedLock}
+            onChange={(event) => {
+              const enabled = event.target.checked
+              setSeedLock(enabled)
+              setLockedSeed(enabled ? lockedSeed ?? newSeed() : null)
+            }}
+          />
+          <span>
+            <strong>{copy.seedLock}</strong>
+            <small>{copy.seedLockHint}</small>
+          </span>
+        </label>
         {available.length > 0 && (
           <div className="field">
             <label htmlFor="model">{copy.modelLabel}</label>
@@ -803,6 +961,21 @@ function Studio({
             )}
           </div>
         )}
+        <div className="template-row" aria-label={copy.templatesLabel}>
+          <span>{copy.templatesLabel}</span>
+          <button className="btn btn-ghost" type="button" onClick={() => applyTemplate('ugc')}>
+            {copy.templateUgc}
+          </button>
+          <button className="btn btn-ghost" type="button" onClick={() => applyTemplate('reels')}>
+            {copy.templateReels}
+          </button>
+          <button className="btn btn-ghost" type="button" onClick={() => applyTemplate('trailer')}>
+            {copy.templateTrailer}
+          </button>
+          <button className="btn btn-ghost" type="button" onClick={() => applyTemplate('animate')}>
+            {copy.templateAnimate}
+          </button>
+        </div>
         <div className="field">
           <label htmlFor="prompt">{copy.promptLabel}</label>
           <textarea
@@ -824,15 +997,16 @@ function Studio({
         {error === 'photo' && <div className="alert">{copy.needPhoto}</div>}
         {profileError && <div className="alert">{profileError}</div>}
         {error === 'spend' && <div className="alert">{spendError || copy.authSpendError}</div>}
-        {(error === 'credits' || (Boolean(userId) && credits < GENERATE_COST && !error)) && (
-          <div className="alert">{copy.insufficient}</div>
+        {error === 'generate' && <div className="alert">{generateError || copy.generateFail}</div>}
+        {(error === 'credits' || (Boolean(userId) && credits < generateCost && !error)) && (
+          <div className="alert">{copy.insufficient(generateCost)}</div>
         )}
         <button
           className="btn btn-primary"
-          disabled={busy || !authReady || (Boolean(userId) && credits < GENERATE_COST)}
+          disabled={busy || !authReady || (Boolean(userId) && credits < generateCost)}
           onClick={() => void generate()}
         >
-          {busy ? copy.generating : copy.generate}
+          {busy ? copy.generating : copy.generate(generateCost)}
         </button>
       </section>
 
@@ -865,11 +1039,36 @@ function Studio({
         {!busy && !active && <p className="muted">{copy.workspaceIdle}</p>}
         {active && !busy && (
           <>
-            <div className="result-frame">
-              <img src={active.previewUrl} alt={active.prompt} />
-            </div>
+            {active.frames && active.frames.length > 0 ? (
+              <div className="storyboard-grid">
+                {active.frames.map((frame, index) => (
+                  <article className="storyboard-card" key={`${frame.url}-${index}`}>
+                    <img src={frame.url} alt={frame.caption} />
+                    <p>{frame.caption}</p>
+                    <div className="gallery-actions">
+                      <button className="btn btn-ghost" onClick={() => void regenerateFrame(index)}>
+                        {copy.regenerateFrame}
+                      </button>
+                      <button className="btn btn-primary" onClick={() => void animateFrame(frame.url, frame.caption)}>
+                        {copy.animateFrame}
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <div className="result-frame">
+                {active.resultKind === 'video' ? (
+                  <video src={active.resultUrl || active.previewUrl} controls playsInline />
+                ) : active.resultKind === 'audio' ? (
+                  <audio src={active.resultUrl || active.previewUrl} controls />
+                ) : (
+                  <img src={active.resultUrl || active.previewUrl} alt={active.prompt} />
+                )}
+              </div>
+            )}
             <p>
-              <strong>{copy.resultDemo}</strong> · {active.prompt}
+              <strong>{copy.resultReady}</strong> · {active.prompt}
             </p>
             {active.script && (
               <>
@@ -879,7 +1078,7 @@ function Studio({
             )}
             <div className="gallery-actions">
               <button className="btn btn-primary" onClick={() => void downloadResult(active)}>
-                {active.mode === 't2i' ? copy.downloadPng : copy.downloadMp4}
+                {active.resultKind === 'audio' ? copy.downloadAudio : active.resultKind === 'video' ? copy.downloadMp4 : copy.downloadPng}
               </button>
               <button className="btn btn-ghost" onClick={() => repeat(active)}>
                 {copy.repeat}
@@ -894,12 +1093,18 @@ function Studio({
           {gallery.map((item) => (
             <article className="card gallery-item" key={item.id}>
               <button className="text-link" onClick={() => setActiveId(item.id)} style={{ padding: 0, width: '100%' }}>
-                <img src={item.previewUrl} alt={item.prompt} />
+                {item.resultKind === 'video' ? (
+                  <video src={item.resultUrl || item.previewUrl} muted playsInline />
+                ) : item.resultKind === 'audio' ? (
+                  <div className="audio-thumb">{copy.modeVoice}</div>
+                ) : (
+                  <img src={item.previewUrl} alt={item.prompt} />
+                )}
               </button>
               <p className="muted">{item.prompt}</p>
               <div className="gallery-actions">
                 <button className="btn btn-ghost" onClick={() => void downloadResult(item)}>
-                  {item.mode === 't2i' ? copy.downloadPng : copy.downloadMp4}
+                  {item.resultKind === 'audio' ? copy.downloadAudio : item.resultKind === 'video' ? copy.downloadMp4 : copy.downloadPng}
                 </button>
                 <button className="btn btn-ghost" onClick={() => repeat(item)}>
                   {copy.repeat}

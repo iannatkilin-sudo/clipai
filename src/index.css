@@ -722,6 +722,77 @@ main {
   object-fit: cover;
 }
 
+.seed-lock {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 0 0 14px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(7, 13, 14, 0.45);
+}
+
+.seed-lock small {
+  display: block;
+  color: var(--muted);
+  margin-top: 4px;
+}
+
+.template-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.template-row span {
+  width: 100%;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.template-row .btn {
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+.storyboard-grid {
+  display: grid;
+  gap: 12px;
+}
+
+.storyboard-card {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+  background: rgba(7, 13, 14, 0.45);
+}
+
+.storyboard-card img,
+.result-frame video,
+.gallery-item video {
+  width: 100%;
+  display: block;
+}
+
+.storyboard-card p {
+  padding: 10px 12px 0;
+  color: var(--muted);
+}
+
+.storyboard-card .gallery-actions {
+  padding: 12px;
+}
+
+.audio-thumb {
+  min-height: 120px;
+  display: grid;
+  place-items: center;
+  color: var(--cyan);
+  font-weight: 700;
+}
+
 .alert {
   background: rgba(139, 92, 246, 0.12);
   color: #ede9fe;

@@ -1,6 +1,7 @@
 export type Lang = 'ru' | 'en'
 export type View = 'landing' | 'studio' | 'privacy' | 'terms'
-export type StudioMode = 'short' | 't2v' | 'i2v' | 't2i' | 'voice'
+export type StudioMode = 'short' | 'storyboard' | 't2v' | 'i2v' | 't2i' | 'voice'
+export type ResultKind = 'image' | 'video' | 'audio' | 'storyboard'
 export type Aspect = '16:9' | '9:16' | '1:1'
 export type Duration = '5s' | '10s'
 export type Billing = 'pack' | 'subscription'
@@ -19,8 +20,12 @@ export type GalleryItem = {
   aspect: Aspect
   duration: Duration
   previewUrl: string
+  resultUrl?: string
+  resultKind?: ResultKind
   sourceName?: string
   script?: string
+  frames?: { url: string; caption: string }[]
+  seed?: number | null
 }
 
 export type StudioDraft = {

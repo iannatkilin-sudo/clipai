@@ -96,20 +96,15 @@ export async function renderPreview(options: {
 }
 
 export async function downloadResult(item: GalleryItem) {
-  if (item.mode === 't2i') {
-    const link = document.createElement('a')
-    link.href = item.previewUrl
-    link.download = `clipai-${item.id}.png`
-    link.click()
-    return
-  }
-
-  const response = await fetch('/clipai-placeholder.mp4')
+  const source = item.resultUrl || item.previewUrl
+  const extension = item.resultKind === 'audio' ? 'wav' : item.resultKind === 'video' || item.mode === 't2v' || item.mode === 'i2v' || item.mode === 'short' ? 'mp4' : 'png'
+  const href = source.startsWith('http') ? `/api/download?url=${encodeURIComponent(source)}` : source
+  const response = await fetch(href)
   const blob = await response.blob()
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
-  link.download = `clipai-${item.id}.mp4`
+  link.download = `clipai-${item.id}.${extension}`
   link.click()
   URL.revokeObjectURL(url)
 }

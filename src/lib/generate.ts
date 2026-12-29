@@ -1,0 +1,49 @@
+import { supabase } from './supabase'
+
+export const CREDIT_COSTS = {
+  image: 2,
+  video: 20,
+  voice: 3,
+  storyboard: 4,
+} as const
+
+export type GenerateKind = 'image' | 'video' | 'voice' | 'storyboard' | 'animate'
+
+export type GenerateResponse = {
+  kind: GenerateKind
+  cost: number
+  url?: string
+  seed?: number | null
+  resultKind: 'image' | 'video' | 'audio' | 'storyboard'
+  frames?: { url: string; caption: string; seed?: number | null }[]
+  error?: string
+}
+
+export function costForMode(mode: string) {
+  if (mode === 't2i') return CREDIT_COSTS.image
+  if (mode === 'voice') return CREDIT_COSTS.voice
+  if (mode === 'storyboard') return CREDIT_COSTS.storyboard
+  return CREDIT_COSTS.video
+}
+
+export async function requestGeneration(payload: Record<string, unknown>) {
+  const { data } = await supabase.auth.getSession()
+  const token = data.session?.access_token
+  if (!token) throw new Error('Sign in to generate.')
+
+  const response = await fetch('/api/generate', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  })
+  const body = (await response.json()) as GenerateResponse
+  if (!response.ok) throw new Error(body.error || 'Generation failed')
+  return body
+}
+
+export function downloadUrl(url: string) {
+  return `/api/download?url=${encodeURIComponent(url)}`
+}
