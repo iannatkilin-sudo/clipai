@@ -20,6 +20,9 @@ export type GenerateResponse = {
   cost: number
   url?: string
   seed?: number | null
+  status?: 'IN_QUEUE' | 'IN_PROGRESS' | 'COMPLETED'
+  request_id?: string
+  model?: string
   resultKind: 'image' | 'video' | 'audio' | 'storyboard'
   frames?: { url: string; caption: string; seed?: number | null }[]
   error?: string
@@ -35,11 +38,7 @@ export function costForMode(mode: string, model?: string) {
   return CREDIT_COSTS.hailuo
 }
 
-export async function requestGeneration(payload: Record<string, unknown>) {
-  const { data } = await supabase.auth.getSession()
-  const token = data.session?.access_token
-  if (!token) throw new Error('Sign in to generate.')
-
+async function postGenerate(payload: Record<string, unknown>, token: string) {
   const response = await fetch('/api/generate', {
     method: 'POST',
     headers: {
@@ -50,6 +49,43 @@ export async function requestGeneration(payload: Record<string, unknown>) {
   })
   const body = (await response.json()) as GenerateResponse
   if (!response.ok) throw new Error(body.error || 'Generation failed')
+  return body
+}
+
+function wait(ms: number) {
+  return new Promise((resolve) => window.setTimeout(resolve, ms))
+}
+
+export async function requestGeneration(payload: Record<string, unknown>, onQueue?: () => void) {
+  const { data } = await supabase.auth.getSession()
+  const token = data.session?.access_token
+  if (!token) throw new Error('Sign in to generate.')
+
+  const kind = String(payload.kind || '')
+  const isVideo = kind === 'video' || kind === 'animate'
+  let body = await postGenerate(isVideo ? { ...payload, action: 'submit' } : payload, token)
+
+  if (isVideo && (body.status === 'IN_QUEUE' || body.status === 'IN_PROGRESS') && body.request_id && body.model) {
+    onQueue?.()
+    const started = Date.now()
+    while (Date.now() - started < 180000) {
+      await wait(3000)
+      body = await postGenerate(
+        {
+          ...payload,
+          action: 'status',
+          request_id: body.request_id,
+          falModel: body.model,
+        },
+        token,
+      )
+      if (body.status === 'COMPLETED' && body.url) return body
+      if ((body.status === 'IN_QUEUE' || body.status === 'IN_PROGRESS') && body.request_id && body.model) continue
+      throw new Error(body.error || 'Generation failed')
+    }
+    throw new Error('Video rendering timed out after 3 minutes')
+  }
+
   if (!body.url && !(body.frames && body.frames.length > 0)) {
     throw new Error(body.error || 'Generation failed')
   }

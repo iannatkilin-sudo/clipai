@@ -55,6 +55,41 @@ function errorMessage(payload: Record<string, unknown>, fallback: string) {
   return fallback
 }
 
+export async function falSubmit(model: string, input: Record<string, unknown>) {
+  const submit = await fetch(`https://queue.fal.run/${model}`, {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify(input),
+  })
+  const submitted = (await readJson(submit)) as QueueSubmit
+  if (!submit.ok || !submitted.request_id) {
+    throw new Error(errorMessage(submitted as Record<string, unknown>, `Fal submit failed for ${model}`))
+  }
+  return { request_id: submitted.request_id, model }
+}
+
+export async function falQueueStatus(model: string, requestId: string) {
+  const response = await fetch(`https://queue.fal.run/${model}/requests/${encodeURIComponent(requestId)}/status`, {
+    headers: authHeaders(),
+  })
+  const payload = await readJson(response)
+  if (!response.ok) {
+    throw new Error(errorMessage(payload, `Fal status failed for ${model}`))
+  }
+  return payload
+}
+
+export async function falQueueResult(model: string, requestId: string) {
+  const response = await fetch(`https://queue.fal.run/${model}/requests/${encodeURIComponent(requestId)}`, {
+    headers: authHeaders(),
+  })
+  const payload = (await readJson(response)) as FalResult & Record<string, unknown>
+  if (!response.ok) {
+    throw new Error(errorMessage(payload, `Fal result failed for ${model}`))
+  }
+  return payload
+}
+
 export async function falSubscribe(model: string, input: Record<string, unknown>, timeoutMs = 240000) {
   const submit = await fetch(`https://queue.fal.run/${model}`, {
     method: 'POST',

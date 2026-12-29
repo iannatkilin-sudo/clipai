@@ -8,6 +8,7 @@ export const maxDuration = 300
 // Photo → video: fal-ai/live-portrait, fal-ai/minimax/hailuo-02/standard/image-to-video, fal-ai/kling-video/v2.1/pro/image-to-video
 // Face Restore: fal-ai/codeformer
 // Video audio is disabled with generate_audio: false
+// Video jobs use Fal queue submit + status polling so each Vercel request stays short.
 // Auth uses process.env.FAL_KEY inside the shared handler.
 export async function POST(request: Request) {
   return handleGenerate(request)

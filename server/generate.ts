@@ -1,13 +1,25 @@
 import { costFor, type GenerateKind } from './costs.js'
-import { audioUrl, falSubscribe, falWithFallback, imageUrl, resolveFalImageUrl, videoUrl } from './fal.js'
+import {
+  audioUrl,
+  falQueueResult,
+  falQueueStatus,
+  falSubmit,
+  falSubscribe,
+  imageUrl,
+  resolveFalImageUrl,
+  videoUrl,
+} from './fal.js'
 
 type Aspect = '16:9' | '9:16' | '1:1'
 
 type GenerateBody = {
+  action?: 'submit' | 'status'
   kind?: GenerateKind
   model?: string
+  falModel?: string
+  request_id?: string
   prompt?: string
-  aspect?: Aspect
+  aspect?: Aspect | 'auto'
   duration?: '5s' | '10s'
   seed?: number | null
   imageUrl?: string
@@ -16,8 +28,17 @@ type GenerateBody = {
   frames?: { prompt: string; seed?: number | null }[]
 }
 
+const QUEUE_MODELS = new Set([
+  'fal-ai/codeformer',
+  'fal-ai/live-portrait',
+  'fal-ai/minimax/hailuo-02/standard/image-to-video',
+  'fal-ai/minimax/hailuo-02/standard/text-to-video',
+  'fal-ai/kling-video/v2.1/pro/image-to-video',
+  'fal-ai/kling-video/v2.1/pro/text-to-video',
+  'fal-ai/kling-video/v2.1/master/text-to-video',
+])
+
 const IMAGE_MODEL = 'fal-ai/flux/schnell'
-const FACE_RESTORE_MODELS = ['fal-ai/codeformer']
 const LIVE_PORTRAIT_MODEL = 'fal-ai/live-portrait'
 const LIVE_PORTRAIT_DRIVER = 'https://storage.googleapis.com/falserverless/model_tests/live-portrait/liveportrait-example.mp4'
 const HAILUO_I2V_MODEL = 'fal-ai/minimax/hailuo-02/standard/image-to-video'
@@ -108,46 +129,21 @@ function videoModel(model?: string, imageToVideo = false) {
   return 'hailuo'
 }
 
-async function restoreFace(imageUrlValue: string) {
-  const { result } = await falWithFallback(
-    FACE_RESTORE_MODELS,
-    {
-      image_url: imageUrlValue,
-      fidelity: 0.7,
-      upscale_factor: 2,
-      face_upscale: true,
-    },
-    90000,
-  )
-  const url = imageUrl(result)
-  if (!url) throw new Error('Fal did not return a restored face image')
-  return url
-}
-
-async function generateHailuo(model: string, input: Record<string, unknown>) {
+async function submitHailuo(model: string, input: Record<string, unknown>) {
   try {
-    const result = await falSubscribe(model, { ...input, duration: '5', ...SILENT_VIDEO }, 240000)
-    const url = videoUrl(result)
-    if (!url) throw new Error('Fal did not return a video URL')
-    return { url }
+    return await falSubmit(model, { ...input, duration: '5', ...SILENT_VIDEO })
   } catch {
-    const result = await falSubscribe(model, { ...input, duration: '6', ...SILENT_VIDEO }, 240000)
-    const url = videoUrl(result)
-    if (!url) throw new Error('Fal did not return a video URL')
-    return { url }
+    return await falSubmit(model, { ...input, duration: '6', ...SILENT_VIDEO })
   }
 }
 
-async function generatePortrait(prompt: string, image: string, model?: string, faceRestore?: boolean) {
-  let imageUrlValue = await resolveFalImageUrl(image)
-  if (faceRestore) imageUrlValue = await restoreFace(imageUrlValue)
+async function submitVideoJob(prompt: string, aspect: Aspect | 'auto', model: string | undefined, image?: string) {
   const motionPrompt = prompt || 'Keep the same person and facial features, with a gentle natural blink and a slight head turn.'
-  const selected = videoModel(model, true)
-
-  if (selected === 'live-portrait') {
-    const result = await falSubscribe(
-      LIVE_PORTRAIT_MODEL,
-      {
+  if (image) {
+    const imageUrlValue = image.startsWith('http') ? image : await resolveFalImageUrl(image)
+    const selected = videoModel(model, true)
+    if (selected === 'live-portrait') {
+      return falSubmit(LIVE_PORTRAIT_MODEL, {
         image_url: imageUrlValue,
         video_url: LIVE_PORTRAIT_DRIVER,
         flag_pasteback: true,
@@ -155,57 +151,54 @@ async function generatePortrait(prompt: string, image: string, model?: string, f
         flag_relative: true,
         flag_do_crop: true,
         ...SILENT_VIDEO,
-      },
-      180000,
-    )
-    const url = videoUrl(result)
-    if (!url) throw new Error('Fal did not return a video URL')
-    return { url }
-  }
-
-  if (selected === 'kling-pro') {
-    const result = await falSubscribe(
-      KLING_PRO_I2V_MODEL,
-      {
+      })
+    }
+    if (selected === 'kling-pro') {
+      return falSubmit(KLING_PRO_I2V_MODEL, {
         prompt: motionPrompt,
         image_url: imageUrlValue,
         duration: '5',
         negative_prompt: FACE_NEGATIVE_PROMPT,
         ...SILENT_VIDEO,
-      },
-      240000,
-    )
-    const url = videoUrl(result)
-    if (!url) throw new Error('Fal did not return a video URL')
-    return { url }
+      })
+    }
+    return submitHailuo(HAILUO_I2V_MODEL, {
+      prompt: motionPrompt,
+      image_url: imageUrlValue,
+    })
   }
 
-  return generateHailuo(HAILUO_I2V_MODEL, {
-    prompt: motionPrompt,
-    image_url: imageUrlValue,
-  })
-}
-
-async function generateVideo(prompt: string, aspect: Aspect, model?: string) {
   const selected = videoModel(model)
   if (selected === 'kling-pro') {
-    const { result } = await falWithFallback(
-      KLING_PRO_T2V_MODELS,
-      {
-        prompt,
-        duration: '5',
-        aspect_ratio: aspect,
-        negative_prompt: FACE_NEGATIVE_PROMPT,
-        ...SILENT_VIDEO,
-      },
-      240000,
-    )
-    const url = videoUrl(result)
-    if (!url) throw new Error('Fal did not return a video URL')
-    return { url }
+    let lastError = 'Fal submit failed'
+    for (const falModel of KLING_PRO_T2V_MODELS) {
+      try {
+        return await falSubmit(falModel, {
+          prompt,
+          duration: '5',
+          aspect_ratio: aspect === 'auto' ? '16:9' : aspect,
+          negative_prompt: FACE_NEGATIVE_PROMPT,
+          ...SILENT_VIDEO,
+        })
+      } catch (caught) {
+        lastError = caught instanceof Error ? caught.message : String(caught)
+      }
+    }
+    throw new Error(lastError)
   }
 
-  return generateHailuo(HAILUO_T2V_MODEL, { prompt })
+  return submitHailuo(HAILUO_T2V_MODEL, { prompt })
+}
+
+function queuePayload(kind: GenerateKind, cost: number, queued: { request_id: string; model: string }) {
+  return {
+    kind,
+    cost,
+    status: 'IN_QUEUE',
+    request_id: queued.request_id,
+    model: queued.model,
+    resultKind: 'video' as const,
+  }
 }
 
 async function generateVoice(prompt: string) {
@@ -239,23 +232,54 @@ export async function handleGenerate(request: Request) {
     const kind = body.kind
     const prompt = body.prompt?.trim() || ''
     const aspect = body.aspect || '16:9'
+    const imageAspect: Aspect = aspect === '9:16' || aspect === '1:1' ? aspect : '16:9'
     const model = body.model
     const imageToVideo = kind === 'animate' || (kind === 'video' && Boolean(body.imageUrl))
     const selectedVideoModel = videoModel(model, imageToVideo)
     const lang = body.lang === 'en' ? 'en' : 'ru'
+    const action = body.action === 'status' ? 'status' : 'submit'
     if (!kind || !['image', 'video', 'voice', 'storyboard', 'animate'].includes(kind)) {
       return json(400, { error: 'Unknown generation kind' })
-    }
-    if (!prompt) return json(400, { error: 'Prompt is required' })
-    if (kind === 'animate' && !body.imageUrl) {
-      return json(400, { error: 'Image is required for image-to-video' })
     }
 
     const cost = costFor(kind, kind === 'video' || kind === 'animate' ? selectedVideoModel : undefined)
     if (user.credits < cost) return json(402, { error: `Not enough credits. Generation needs ${cost}.` })
 
+    if (action === 'status') {
+      const requestId = body.request_id?.trim() || ''
+      const falModel = body.falModel?.trim() || ''
+      if (!requestId || !/^[A-Za-z0-9_-]+$/.test(requestId)) return json(400, { error: 'request_id is required' })
+      if (!QUEUE_MODELS.has(falModel)) return json(400, { error: 'Unknown Fal model' })
+
+      const status = await falQueueStatus(falModel, requestId)
+      const state = String(status.status || '')
+      if (state === 'FAILED' || state === 'CANCELLED') {
+        throw new Error(typeof status.error === 'string' ? status.error : `Fal generation failed for ${falModel}`)
+      }
+      if (state !== 'COMPLETED') {
+        return json(200, queuePayload(kind, cost, { request_id: requestId, model: falModel }))
+      }
+
+      const result = await falQueueResult(falModel, requestId)
+      if (falModel === 'fal-ai/codeformer') {
+        const restored = imageUrl(result)
+        if (!restored) throw new Error('Fal did not return a restored face image')
+        const queued = await submitVideoJob(prompt, aspect, selectedVideoModel, restored)
+        return json(200, queuePayload(kind, cost, queued))
+      }
+
+      const url = videoUrl(result)
+      if (!url) throw new Error('Fal did not return a video URL')
+      return json(200, { kind, cost, status: 'COMPLETED', url, resultKind: 'video' })
+    }
+
+    if (!prompt) return json(400, { error: 'Prompt is required' })
+    if (kind === 'animate' && !body.imageUrl) {
+      return json(400, { error: 'Image is required for image-to-video' })
+    }
+
     if (kind === 'image') {
-      const image = await generateImage(prompt, aspect, body.seed)
+      const image = await generateImage(prompt, imageAspect, body.seed)
       return json(200, { kind, cost, url: image.url, seed: image.seed, resultKind: 'image' })
     }
 
@@ -264,7 +288,7 @@ export async function handleGenerate(request: Request) {
       const frames = []
       for (const [index, framePrompt] of prompts.entries()) {
         const seed = body.frames?.[index]?.seed ?? body.seed
-        const image = await generateImage(framePrompt, aspect, seed)
+        const image = await generateImage(framePrompt, imageAspect, seed)
         frames.push({ url: image.url, caption: framePrompt, seed: image.seed })
       }
       return json(200, { kind, cost, frames, url: frames[0]?.url, resultKind: 'storyboard' })
@@ -276,13 +300,23 @@ export async function handleGenerate(request: Request) {
     }
 
     if (kind === 'video' && !body.imageUrl) {
-      const video = await generateVideo(prompt, aspect, selectedVideoModel)
-      return json(200, { kind, cost, url: video.url, resultKind: 'video' })
+      const queued = await submitVideoJob(prompt, aspect, selectedVideoModel)
+      return json(200, queuePayload(kind, cost, queued))
     }
 
     if (!body.imageUrl) return json(400, { error: 'Image is required for image-to-video' })
-    const video = await generatePortrait(prompt, body.imageUrl, selectedVideoModel, body.faceRestore)
-    return json(200, { kind, cost, url: video.url, resultKind: 'video' })
+    if (body.faceRestore) {
+      const imageUrlValue = await resolveFalImageUrl(body.imageUrl)
+      const queued = await falSubmit('fal-ai/codeformer', {
+        image_url: imageUrlValue,
+        fidelity: 0.7,
+        upscale_factor: 2,
+        face_upscale: true,
+      })
+      return json(200, queuePayload(kind, cost, queued))
+    }
+    const queued = await submitVideoJob(prompt, aspect, selectedVideoModel, body.imageUrl)
+    return json(200, queuePayload(kind, cost, queued))
   } catch (caught) {
     const message = caught instanceof Error ? caught.message : 'Generation failed'
     const status = message.includes('Sign in') ? 401 : 500

@@ -607,6 +607,7 @@ function Studio({
   const [photoUrl, setPhotoUrl] = useState<string>()
   const [photoName, setPhotoName] = useState<string>()
   const [busy, setBusy] = useState(false)
+  const [renderingVideo, setRenderingVideo] = useState(false)
   const [progress, setProgress] = useState(0)
   const [error, setError] = useState<'prompt' | 'photo' | 'credits' | 'enhance' | 'spend' | 'generate' | ''>('')
   const [spendError, setSpendError] = useState('')
@@ -746,17 +747,20 @@ function Studio({
 
     const rawImage = extra?.imageUrl || (mode === 'i2v' || kind === 'animate' ? photoUrl : undefined)
     const imageUrl = rawImage ? await toModelImageUrl(rawImage) : undefined
-    const result = await requestGeneration({
-      kind,
-      model: selectedModel,
-      prompt: nextPrompt,
-      aspect: mode === 'i2v' || kind === 'animate' ? 'auto' : aspect,
-      duration,
-      lang,
-      seed: currentSeed(),
-      imageUrl,
-      faceRestore: (mode === 'i2v' || kind === 'animate') && faceRestore,
-    })
+    const result = await requestGeneration(
+      {
+        kind,
+        model: selectedModel,
+        prompt: nextPrompt,
+        aspect: mode === 'i2v' || kind === 'animate' ? 'auto' : aspect,
+        duration,
+        lang,
+        seed: currentSeed(),
+        imageUrl,
+        faceRestore: (mode === 'i2v' || kind === 'animate') && faceRestore,
+      },
+      () => setRenderingVideo(true),
+    )
     if (!result.url && !(result.frames && result.frames.length > 0)) {
       throw new Error(result.error || copy.generateFail)
     }
@@ -773,6 +777,7 @@ function Studio({
 
     const kind = mode === 't2i' ? 'image' : mode === 'voice' ? 'voice' : mode === 'storyboard' ? 'storyboard' : 'video'
     setBusy(true)
+    setRenderingVideo(false)
     setProgress(8)
     timer.current = window.setInterval(() => {
       setProgress((value) => Math.min(92, value + 3))
@@ -816,6 +821,7 @@ function Studio({
     } finally {
       if (timer.current) window.clearInterval(timer.current)
       setBusy(false)
+      setRenderingVideo(false)
     }
   }
 
@@ -844,6 +850,7 @@ function Studio({
   const animateFrame = async (frameUrl: string, caption: string) => {
     if (busy) return
     setBusy(true)
+    setRenderingVideo(false)
     setError('')
     try {
       const result = await runGenerate('animate', { imageUrl: frameUrl, prompt: caption || prompt })
@@ -872,6 +879,7 @@ function Studio({
       setGenerateError(message)
     } finally {
       setBusy(false)
+      setRenderingVideo(false)
     }
   }
 
@@ -1041,7 +1049,7 @@ function Studio({
           disabled={busy || !authReady || (Boolean(userId) && credits < generateCost)}
           onClick={() => void generate()}
         >
-          {busy ? copy.generating : copy.generate(generateCost)}
+          {busy ? (renderingVideo ? copy.renderingVideo : copy.generating) : copy.generate(generateCost)}
         </button>
       </section>
 
@@ -1050,7 +1058,7 @@ function Studio({
         {busy && (
           <>
             <p className="muted">
-              {mode === 'short' ? copy.sceneProgress : copy.progressLabel}: {progress}%
+              {renderingVideo ? copy.renderingVideo : mode === 'short' ? copy.sceneProgress : copy.progressLabel}: {progress}%
             </p>
             <div className="progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
               <span style={{ width: `${progress}%` }} />
