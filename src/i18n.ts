@@ -76,13 +76,21 @@ const ru = {
   modelVoice: 'ElevenLabs Voice',
   modelKlingPro: 'Kling Pro — Максимум сходства лица',
   modelLivePortrait: 'LivePortrait — Бережная мимика портрета (3 кредита)',
+  modelSeedance: 'Seedance 2.0 — Лидер сходства лица (25 кредитов)',
+  modelKlingV3: 'Kling v3 Pro — Эталон физики и мимики (20 кредитов)',
+  modelVeoFast: 'Veo 3.1 Fast — Живая камера и естественный свет (18 кредитов)',
   modelKlingBody: 'Динамичные ролики для рекламы и коротких форматов.',
   modelVeoBody: 'Кинематографичная картинка и более длинный план.',
   modelFluxBody: 'Чистые изображения с высокой детализацией.',
   modelVoiceBody: 'Естественная речь для роликов и презентаций.',
   modelKlingProBody: 'Жёстко сохраняет внешность с фото: те же черты лица, без подмены человека.',
   modelLivePortraitBody: 'Точная естественная мимика, моргание и лёгкий поворот головы без перерисовки лица.',
+  modelSeedanceBody: 'Максимально сохраняет лицо и внешность человека с исходного фото.',
+  modelKlingV3Body: 'Точная физика движения и естественная мимика без подмены черт лица.',
+  modelVeoFastBody: 'Живая камера, естественный свет и мягкое движение в кадре.',
   aspectOriginal: 'Пропорции загруженного фото сохраняются. Кадр не обрезается и не растягивается под 9:16.',
+  faceRestore: 'Улучшить чёткость лица перед анимацией (Face Restore)',
+  faceRestoreHint: 'Сначала фото проходит через восстановление лица, чтобы модель видела чёткие черты даже на старых или общих снимках.',
   pricingTitle: 'Тарифы',
   pricingLead: 'Разовый пакет не сгорает. Подписка даёт скидку 20% при оплате за год. Оплата в демо только показывает выбранный способ.',
   pack: 'Разовый пакет (не сгорают)',
@@ -273,13 +281,21 @@ const en: typeof ru = {
   modelVoice: 'ElevenLabs Voice',
   modelKlingPro: 'Kling Pro — Maximum face likeness',
   modelLivePortrait: 'LivePortrait — Gentle portrait motion (3 credits)',
+  modelSeedance: 'Seedance 2.0 — Face likeness leader (25 credits)',
+  modelKlingV3: 'Kling v3 Pro — Physics and expression standard (20 credits)',
+  modelVeoFast: 'Veo 3.1 Fast — Live camera and natural light (18 credits)',
   modelKlingBody: 'Dynamic clips for ads and short-form formats.',
   modelVeoBody: 'Cinematic picture and a longer shot.',
   modelFluxBody: 'Clean stills with high detail.',
   modelVoiceBody: 'Natural speech for clips and presentations.',
   modelKlingProBody: 'Keeps the person from the photo: the same facial features, without swapping identity.',
   modelLivePortraitBody: 'Natural blinking, expression, and a slight head turn without redrawing the face.',
+  modelSeedanceBody: 'Keeps the face and likeness of the person from the source photo as closely as possible.',
+  modelKlingV3Body: 'Precise motion physics and natural expression without swapping facial features.',
+  modelVeoFastBody: 'Live camera movement, natural light, and soft motion in the frame.',
   aspectOriginal: 'The uploaded photo keeps its original proportions. It is not cropped or stretched to 9:16.',
+  faceRestore: 'Improve face clarity before animation (Face Restore)',
+  faceRestoreHint: 'The photo is restored first so the video model can see clear facial features on old or wide shots.',
   pricingTitle: 'Pricing',
   pricingLead: 'A one-time pack never expires. A subscription is 20% off when billed yearly. Demo checkout only shows the chosen method.',
   pack: 'One-Time Pack (Never expire)',
@@ -410,16 +426,15 @@ export function t(lang: Lang) {
 
 export const MODELS: {
   id: ModelId
-  nameKey: 'modelKling' | 'modelVeo' | 'modelFlux' | 'modelVoice' | 'modelKlingPro' | 'modelLivePortrait'
-  bodyKey: 'modelKlingBody' | 'modelVeoBody' | 'modelFluxBody' | 'modelVoiceBody' | 'modelKlingProBody' | 'modelLivePortraitBody'
+  nameKey: 'modelKling' | 'modelVeo' | 'modelFlux' | 'modelVoice' | 'modelKlingPro' | 'modelLivePortrait' | 'modelSeedance' | 'modelKlingV3' | 'modelVeoFast'
+  bodyKey: 'modelKlingBody' | 'modelVeoBody' | 'modelFluxBody' | 'modelVoiceBody' | 'modelKlingProBody' | 'modelLivePortraitBody' | 'modelSeedanceBody' | 'modelKlingV3Body' | 'modelVeoFastBody'
   speed: 'speedFast' | 'speedBalanced' | 'speedStudio'
   cost: number
   modes: StudioMode[]
 }[] = [
-  { id: 'kling', nameKey: 'modelKling', bodyKey: 'modelKlingBody', speed: 'speedFast', cost: 20, modes: ['short', 't2v'] },
-  { id: 'veo', nameKey: 'modelVeo', bodyKey: 'modelVeoBody', speed: 'speedStudio', cost: 20, modes: ['short', 't2v'] },
-  { id: 'live-portrait', nameKey: 'modelLivePortrait', bodyKey: 'modelLivePortraitBody', speed: 'speedFast', cost: 3, modes: ['i2v'] },
-  { id: 'kling-pro', nameKey: 'modelKlingPro', bodyKey: 'modelKlingProBody', speed: 'speedStudio', cost: 20, modes: ['i2v'] },
+  { id: 'seedance', nameKey: 'modelSeedance', bodyKey: 'modelSeedanceBody', speed: 'speedStudio', cost: 25, modes: ['short', 't2v', 'i2v'] },
+  { id: 'kling-v3', nameKey: 'modelKlingV3', bodyKey: 'modelKlingV3Body', speed: 'speedBalanced', cost: 20, modes: ['short', 't2v', 'i2v'] },
+  { id: 'veo-fast', nameKey: 'modelVeoFast', bodyKey: 'modelVeoFastBody', speed: 'speedFast', cost: 18, modes: ['short', 't2v', 'i2v'] },
   { id: 'flux', nameKey: 'modelFlux', bodyKey: 'modelFluxBody', speed: 'speedBalanced', cost: 2, modes: ['t2i', 'storyboard'] },
   { id: 'eleven', nameKey: 'modelVoice', bodyKey: 'modelVoiceBody', speed: 'speedFast', cost: 3, modes: ['voice'] },
 ]

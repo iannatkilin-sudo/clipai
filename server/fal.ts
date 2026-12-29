@@ -4,6 +4,7 @@ type FalFile = {
 
 type FalResult = {
   images?: FalFile[]
+  image?: FalFile
   video?: FalFile
   audio?: FalFile
   audio_url?: FalFile | string
@@ -137,7 +138,7 @@ export async function resolveFalImageUrl(image: string) {
 }
 
 export function imageUrl(result: FalResult) {
-  return result.images?.[0]?.url || ''
+  return result.images?.[0]?.url || result.image?.url || ''
 }
 
 export function videoUrl(result: FalResult) {

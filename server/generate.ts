@@ -1,5 +1,5 @@
 import { costFor, type GenerateKind } from './costs.js'
-import { audioUrl, falSubscribe, imageUrl, resolveFalImageUrl, videoUrl } from './fal.js'
+import { audioUrl, falSubscribe, falWithFallback, imageUrl, resolveFalImageUrl, videoUrl } from './fal.js'
 
 type Aspect = '16:9' | '9:16' | '1:1'
 
@@ -11,16 +11,26 @@ type GenerateBody = {
   duration?: '5s' | '10s'
   seed?: number | null
   imageUrl?: string
+  faceRestore?: boolean
   lang?: 'ru' | 'en'
   frames?: { prompt: string; seed?: number | null }[]
 }
 
 const IMAGE_MODEL = 'fal-ai/flux/schnell'
-const VIDEO_T2V_MODEL = 'fal-ai/kling-video/v1.6/standard/text-to-video'
-const VIDEO_I2V_PRO_MODEL = 'fal-ai/kling-video/v1.6/pro/image-to-video'
-const LIVE_PORTRAIT_MODEL = 'fal-ai/live-portrait'
-const LIVE_PORTRAIT_DRIVER = 'https://storage.googleapis.com/falserverless/model_tests/live-portrait/liveportrait-example.mp4'
-const FACE_NEGATIVE_PROMPT = 'face distortion, changing facial features, different person, morphing, deformed eyes, unnatural teeth, blurry face'
+const FACE_RESTORE_MODELS = ['fal-ai/codeformer']
+const SEEDANCE_I2V_MODELS = [
+  'bytedance/seedance-2.0/image-to-video',
+  'fal-ai/bytedance/seedance/v1/pro/image-to-video',
+  'fal-ai/bytedance/seedance/v1/lite/image-to-video',
+]
+const SEEDANCE_T2V_MODELS = ['bytedance/seedance-2.0/text-to-video', 'fal-ai/bytedance/seedance/v1/pro/text-to-video']
+const KLING_V3_I2V_MODEL = 'fal-ai/kling-video/v3/pro/image-to-video'
+const KLING_V21_I2V_MODEL = 'fal-ai/kling-video/v2.1/pro/image-to-video'
+const KLING_V3_T2V_MODEL = 'fal-ai/kling-video/v3/pro/text-to-video'
+const VEO_I2V_MODELS = ['fal-ai/veo3.1/fast/image-to-video', 'fal-ai/veo3/fast/image-to-video']
+const VEO_T2V_MODELS = ['fal-ai/veo3.1/fast', 'fal-ai/veo3/fast']
+const FACE_NEGATIVE_PROMPT =
+  'different person, face swap, altered facial features, morphing, distorted eyes, unnatural teeth, deformed hands, blurry face'
 
 function json(status: number, body: Record<string, unknown>) {
   return new Response(JSON.stringify(body), {
@@ -95,34 +105,91 @@ async function generateImage(prompt: string, aspect: Aspect, seed?: number | nul
   return { url, seed: result.seed ?? seed ?? null }
 }
 
-async function generatePortrait(prompt: string, image: string, model?: string) {
-  const imageUrlValue = await resolveFalImageUrl(image)
-  if (model === 'live-portrait') {
-    const result = await falSubscribe(
-      LIVE_PORTRAIT_MODEL,
+function videoModel(model?: string) {
+  if (model === 'kling-v3' || model === 'kling-pro' || model === 'kling') return 'kling-v3'
+  if (model === 'veo-fast' || model === 'veo') return 'veo-fast'
+  return 'seedance'
+}
+
+async function restoreFace(imageUrlValue: string) {
+  const { result } = await falWithFallback(
+    FACE_RESTORE_MODELS,
+    {
+      image_url: imageUrlValue,
+      fidelity: 0.7,
+      upscale_factor: 2,
+      face_upscale: true,
+    },
+    90000,
+  )
+  const url = imageUrl(result)
+  if (!url) throw new Error('Fal did not return a restored face image')
+  return url
+}
+
+async function generatePortrait(prompt: string, image: string, model?: string, faceRestore?: boolean) {
+  let imageUrlValue = await resolveFalImageUrl(image)
+  if (faceRestore) imageUrlValue = await restoreFace(imageUrlValue)
+  const motionPrompt = prompt || 'Keep the same person and facial features, with a gentle natural blink and a slight head turn.'
+  const selected = videoModel(model)
+
+  if (selected === 'kling-v3') {
+    try {
+      const result = await falSubscribe(
+        KLING_V3_I2V_MODEL,
+        {
+          prompt: motionPrompt,
+          start_image_url: imageUrlValue,
+          duration: '5',
+          cfg_scale: 0.9,
+          negative_prompt: FACE_NEGATIVE_PROMPT,
+        },
+        240000,
+      )
+      const url = videoUrl(result)
+      if (!url) throw new Error('Fal did not return a video URL')
+      return { url }
+    } catch {
+      const result = await falSubscribe(
+        KLING_V21_I2V_MODEL,
+        {
+          prompt: motionPrompt,
+          image_url: imageUrlValue,
+          duration: '5',
+          cfg_scale: 0.9,
+          negative_prompt: FACE_NEGATIVE_PROMPT,
+        },
+        240000,
+      )
+      const url = videoUrl(result)
+      if (!url) throw new Error('Fal did not return a video URL')
+      return { url }
+    }
+  }
+
+  if (selected === 'veo-fast') {
+    const { result } = await falWithFallback(
+      VEO_I2V_MODELS,
       {
+        prompt: motionPrompt,
         image_url: imageUrlValue,
-        video_url: LIVE_PORTRAIT_DRIVER,
-        flag_pasteback: true,
-        flag_stitching: true,
-        flag_relative: true,
-        flag_do_crop: true,
+        duration: '4s',
+        aspect_ratio: 'auto',
       },
-      180000,
+      240000,
     )
     const url = videoUrl(result)
     if (!url) throw new Error('Fal did not return a video URL')
     return { url }
   }
 
-  const result = await falSubscribe(
-    VIDEO_I2V_PRO_MODEL,
+  const { result } = await falWithFallback(
+    SEEDANCE_I2V_MODELS,
     {
-      prompt: prompt || 'Keep the same person and facial features, with a gentle natural blink and a slight head turn.',
+      prompt: motionPrompt,
       image_url: imageUrlValue,
       duration: '5',
-      cfg_scale: 0.85,
-      negative_prompt: FACE_NEGATIVE_PROMPT,
+      aspect_ratio: 'auto',
     },
     240000,
   )
@@ -131,10 +198,43 @@ async function generatePortrait(prompt: string, image: string, model?: string) {
   return { url }
 }
 
-async function generateVideo(prompt: string, aspect: Aspect) {
+async function generateVideo(prompt: string, aspect: Aspect, model?: string) {
+  const selected = videoModel(model)
+  if (selected === 'kling-v3') {
+    const result = await falSubscribe(
+      KLING_V3_T2V_MODEL,
+      {
+        prompt,
+        duration: '5',
+        aspect_ratio: aspect,
+        cfg_scale: 0.9,
+        negative_prompt: FACE_NEGATIVE_PROMPT,
+      },
+      240000,
+    )
+    const url = videoUrl(result)
+    if (!url) throw new Error('Fal did not return a video URL')
+    return { url }
+  }
 
-  const result = await falSubscribe(
-    VIDEO_T2V_MODEL,
+  if (selected === 'veo-fast') {
+    const veoAspect = aspect === '9:16' ? '9:16' : '16:9'
+    const { result } = await falWithFallback(
+      VEO_T2V_MODELS,
+      {
+        prompt,
+        duration: '4s',
+        aspect_ratio: veoAspect,
+      },
+      240000,
+    )
+    const url = videoUrl(result)
+    if (!url) throw new Error('Fal did not return a video URL')
+    return { url }
+  }
+
+  const { result } = await falWithFallback(
+    SEEDANCE_T2V_MODELS,
     {
       prompt,
       duration: '5',
@@ -179,18 +279,17 @@ export async function handleGenerate(request: Request) {
     const prompt = body.prompt?.trim() || ''
     const aspect = body.aspect || '16:9'
     const model = body.model
-    const portrait = model === 'live-portrait' ? 'live-portrait' : 'kling-pro'
+    const selectedVideoModel = videoModel(model)
     const lang = body.lang === 'en' ? 'en' : 'ru'
     if (!kind || !['image', 'video', 'voice', 'storyboard', 'animate'].includes(kind)) {
       return json(400, { error: 'Unknown generation kind' })
     }
-    const imageToVideo = kind === 'animate' || ((kind === 'video') && Boolean(body.imageUrl))
-    if (!prompt && !(imageToVideo && portrait === 'live-portrait')) return json(400, { error: 'Prompt is required' })
+    if (!prompt) return json(400, { error: 'Prompt is required' })
     if (kind === 'animate' && !body.imageUrl) {
       return json(400, { error: 'Image is required for image-to-video' })
     }
 
-    const cost = costFor(kind, imageToVideo ? portrait : undefined)
+    const cost = costFor(kind, kind === 'video' || kind === 'animate' ? selectedVideoModel : undefined)
     if (user.credits < cost) return json(402, { error: `Not enough credits. Generation needs ${cost}.` })
 
     if (kind === 'image') {
@@ -215,12 +314,12 @@ export async function handleGenerate(request: Request) {
     }
 
     if (kind === 'video' && !body.imageUrl) {
-      const video = await generateVideo(prompt, aspect)
+      const video = await generateVideo(prompt, aspect, selectedVideoModel)
       return json(200, { kind, cost, url: video.url, resultKind: 'video' })
     }
 
     if (!body.imageUrl) return json(400, { error: 'Image is required for image-to-video' })
-    const video = await generatePortrait(prompt, body.imageUrl, portrait)
+    const video = await generatePortrait(prompt, body.imageUrl, selectedVideoModel, body.faceRestore)
     return json(200, { kind, cost, url: video.url, resultKind: 'video' })
   } catch (caught) {
     const message = caught instanceof Error ? caught.message : 'Generation failed'

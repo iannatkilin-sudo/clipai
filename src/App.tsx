@@ -616,9 +616,9 @@ function Studio({
   const [activeId, setActiveId] = useState<string | null>(gallery[0]?.id ?? null)
   const [seedLock, setSeedLock] = useState(false)
   const [lockedSeed, setLockedSeed] = useState<number | null>(null)
+  const [faceRestore, setFaceRestore] = useState(false)
   const timer = useRef<number | null>(null)
-  const portraitModel = model === 'live-portrait' ? 'live-portrait' : 'kling-pro'
-  const generateCost = costForMode(mode, mode === 'i2v' ? portraitModel : model)
+  const generateCost = costForMode(mode, model)
 
   useEffect(() => {
     if (!available.some((item) => item.id === model)) {
@@ -710,8 +710,9 @@ function Studio({
 
   const runGenerate = async (kind: 'image' | 'video' | 'voice' | 'storyboard' | 'animate', extra?: { imageUrl?: string; prompt?: string }) => {
     const nextPrompt = (extra?.prompt ?? prompt).trim()
-    const selectedModel = mode === 'i2v' || kind === 'animate' ? portraitModel : model
-    if (!nextPrompt && selectedModel !== 'live-portrait') {
+    const selectedModel =
+      kind === 'animate' && model !== 'seedance' && model !== 'kling-v3' && model !== 'veo-fast' ? 'seedance' : model
+    if (!nextPrompt) {
       setError('prompt')
       return null
     }
@@ -753,6 +754,7 @@ function Studio({
       lang,
       seed: currentSeed(),
       imageUrl,
+      faceRestore: (mode === 'i2v' || kind === 'animate') && faceRestore,
     })
     if (!result.url && !(result.frames && result.frames.length > 0)) {
       throw new Error(result.error || copy.generateFail)
@@ -938,6 +940,15 @@ function Studio({
           </div>
         )}
         {mode === 'i2v' && <p className="muted">{copy.aspectOriginal}</p>}
+        {mode === 'i2v' && (
+          <label className="seed-lock">
+            <input type="checkbox" checked={faceRestore} onChange={(event) => setFaceRestore(event.target.checked)} />
+            <span>
+              <strong>{copy.faceRestore}</strong>
+              <small>{copy.faceRestoreHint}</small>
+            </span>
+          </label>
+        )}
         {mode !== 'i2v' && (
           <div className="field">
             <label htmlFor="duration">{copy.durationLabel}</label>
