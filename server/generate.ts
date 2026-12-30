@@ -60,7 +60,7 @@ const FACE_LOCK_PROMPT =
   'Do not alter facial geometry, jawline, teeth, eyes, nose, or identity. Preserve the exact face from the source photo.'
 const END_FRAME_PROMPT = 'smoothly returning to the exact initial pose and appearance at the end'
 const SILENT_VIDEO = { generate_audio: false }
-const KLING_CFG = { cfg_scale: 0.75 }
+const KLING_CFG = { cfg_scale: 0.55 }
 
 function json(status: number, body: Record<string, unknown>) {
   return new Response(JSON.stringify(body), {
@@ -169,7 +169,7 @@ async function submitVideoJob(
   seconds: number,
   image?: string,
   faceLock = true,
-  endFrameLock = true,
+  endFrameLock = false,
 ) {
   const motionPrompt = endFramePrompt(
     lockedPrompt(
@@ -294,7 +294,7 @@ export async function handleGenerate(request: Request) {
 
     const seconds = durationSeconds(body.duration)
     const faceLock = body.faceLock !== false
-    const endFrameLock = body.endFrameLock !== false
+    const endFrameLock = body.endFrameLock === true
     const cost = costFor(
       kind,
       kind === 'video' || kind === 'animate' ? selectedVideoModel : undefined,

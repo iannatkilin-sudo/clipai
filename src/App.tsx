@@ -662,7 +662,7 @@ function Studio({
   const [lockedSeed, setLockedSeed] = useState<number | null>(null)
   const [faceRestore, setFaceRestore] = useState(false)
   const [faceLock, setFaceLock] = useState(true)
-  const [endFrameLock, setEndFrameLock] = useState(true)
+  const [endFrameLock, setEndFrameLock] = useState(false)
   const timer = useRef<number | null>(null)
   const resumeStarted = useRef(false)
   const generateCost = costForMode(mode, model, duration)
