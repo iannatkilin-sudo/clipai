@@ -18,6 +18,7 @@ import {
 } from './i18n'
 import { addProfileMinutes, fetchProfile } from './lib/profile'
 import { ensureSession, supabase } from './lib/supabase'
+import { FaqAccordion, HeroDemo, HowSchemes, PreviewEditorMock, ResultsCarousel } from './LandingShowcase'
 import { minutesForDuration, parseSourceUrl } from './repurpose'
 import { Studio, type RenderNotice } from './Studio'
 import { readHashView, readLang, writeHash, writeLang } from './storage'
@@ -715,9 +716,12 @@ function Landing({
         <span className="kicker">{copy.heroKicker}</span>
         <h1 className="hero-title">{copy.heroTitle}</h1>
         <p className="lead">{copy.heroSubtitle}</p>
+        <HeroDemo lang={lang} />
         <h2 className="studio-form-title">{copy.studioTitle}</h2>
         <LaunchPanel lang={lang} minutes={minutes} userId={userId} onStart={onStart} />
       </section>
+
+      <ResultsCarousel lang={lang} />
 
       <section className="section" id="features">
         <h2>{copy.featuresTitle}</h2>
@@ -745,15 +749,10 @@ function Landing({
       <section className="section" id="how">
         <h2>{copy.howTitle}</h2>
         <p className="lead">{copy.howLead}</p>
-        <div className="grid-4">
-          {[copy.how1, copy.how2, copy.how3, copy.how4].map((label, index) => (
-            <article className="card how-card" key={label}>
-              <span className="mono muted">0{index + 1}</span>
-              <h3>{label}</h3>
-            </article>
-          ))}
-        </div>
+        <HowSchemes lang={lang} />
       </section>
+
+      <PreviewEditorMock lang={lang} />
 
       <section className="section" id="compare">
         <h2>{copy.compareTitle}</h2>
@@ -836,6 +835,8 @@ function Landing({
           })}
         </div>
       </section>
+
+      <FaqAccordion lang={lang} />
     </div>
   )
 }
