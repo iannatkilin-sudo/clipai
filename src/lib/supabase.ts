@@ -1,8 +1,7 @@
 import { createClient, type Session } from '@supabase/supabase-js'
 
 const FALLBACK_SUPABASE_URL = 'https://mlivogwfqvlfqjfnrnba.supabase.co'
-const FALLBACK_SUPABASE_ANON_KEY =
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1saXZvZ3dmcXZsZnFqZm5ybmJhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg1NDA2MzIsImV4cCI6MjExNDExNjYzMn0.mm1Ko2zrcEfZDVGq3ECsOql3wcnF0Z4OtsRTGciltNE'
+const FALLBACK_SUPABASE_ANON_KEY = 'sb_publishable_-HaBQTH8tKRYJ1PGfdZ0_Q_cCfzTNSr'
 
 function readEnv(name: 'SUPABASE_URL' | 'SUPABASE_ANON_KEY') {
   const viteName = `VITE_${name}` as const

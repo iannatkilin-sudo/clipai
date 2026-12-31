@@ -108,9 +108,15 @@ function bearer(request: Request) {
 async function requireUser(request: Request) {
   const token = bearer(request)
   const supabaseUrl =
-    process.env.VITE_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL
+    process.env.VITE_SUPABASE_URL ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    process.env.SUPABASE_URL ||
+    'https://mlivogwfqvlfqjfnrnba.supabase.co'
   const anon =
-    process.env.VITE_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY
+    process.env.VITE_SUPABASE_ANON_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    process.env.SUPABASE_ANON_KEY ||
+    'sb_publishable_-HaBQTH8tKRYJ1PGfdZ0_Q_cCfzTNSr'
   if (!token) throw new Error('Sign in to generate.')
   if (!supabaseUrl || !anon) throw new Error('Supabase is not configured')
 
