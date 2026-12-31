@@ -11,12 +11,15 @@ export const CREDIT_COSTS = {
   seedance: 25,
   klingV3: 20,
   veoFast: 18,
+  restore: 22,
+  lipsync: 9,
+  song: 25,
 } as const
 
 export const VIDEO_POLL_MS = 4000
 export const VIDEO_TIMEOUT_MS = 8 * 60 * 1000
 
-export type GenerateKind = 'image' | 'video' | 'voice' | 'storyboard' | 'animate'
+export type GenerateKind = 'image' | 'video' | 'voice' | 'storyboard' | 'animate' | 'restore' | 'lipsync' | 'song'
 
 export type GenerateResponse = {
   kind: GenerateKind
@@ -32,6 +35,8 @@ export type GenerateResponse = {
   resultKind: 'image' | 'video' | 'audio' | 'storyboard'
   frames?: { url: string; caption: string; seed?: number | null }[]
   error?: string
+  imageUrl?: string
+  audioUrl?: string
 }
 
 export type QueuedVideoJob = {
@@ -72,9 +77,15 @@ export function costForMode(mode: string, model?: string, duration?: string, dis
         ? CREDIT_COSTS.voice
         : mode === 'storyboard'
           ? CREDIT_COSTS.storyboard
-          : mode === 'i2v' || mode === 't2v' || mode === 'short' || mode === 'animate'
-            ? videoCredits(model, duration)
-            : CREDIT_COSTS.hailuo
+          : mode === 'restore'
+            ? CREDIT_COSTS.restore
+            : mode === 'lipsync'
+              ? CREDIT_COSTS.lipsync
+              : mode === 'song'
+                ? CREDIT_COSTS.song
+                : mode === 'i2v' || mode === 't2v' || mode === 'short' || mode === 'animate'
+                  ? videoCredits(model, duration)
+                  : CREDIT_COSTS.hailuo
   return discount ? discountedCredits(cost) : cost
 }
 
@@ -112,7 +123,11 @@ function queuedJob(body: GenerateResponse, payload: Record<string, unknown>, sta
       response_url: body.response_url,
       cost: body.cost,
       prompt: String(payload.prompt || ''),
-      payload,
+      payload: {
+        ...payload,
+        imageUrl: body.imageUrl || payload.imageUrl,
+        audioUrl: body.audioUrl || payload.audioUrl,
+      },
       startedAt,
     }
   }
@@ -162,7 +177,7 @@ export async function requestGeneration(
   if (!token) throw new Error('Sign in to generate.')
 
   const kind = String(payload.kind || '')
-  const isVideo = kind === 'video' || kind === 'animate'
+  const isVideo = kind === 'video' || kind === 'animate' || kind === 'restore' || kind === 'lipsync' || kind === 'song'
   const body = await postGenerate(isVideo ? { ...payload, action: 'submit' } : payload, token)
   const queued = isVideo ? queuedJob(body, payload, Date.now()) : null
   if (queued) return pollVideoJob(queued, token, onQueue)

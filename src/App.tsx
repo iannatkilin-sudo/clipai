@@ -84,6 +84,35 @@ function defaultDuration(model: ModelId): Duration {
   return '5s'
 }
 
+function smartPresetPrompt(id: 'hug' | 'smile' | 'product' | 'nature', lang: Lang) {
+  if (lang === 'ru') {
+    if (id === 'hug') {
+      return 'Тёплое семейное объятие: люди мягко обнимаются, сохраняя исходные лица и черты, естественные улыбки, спокойный свет, без смены внешности, затем кадр мягко возвращается к близким.'
+    }
+    if (id === 'smile') {
+      return 'Человек слегка поворачивается к камере и мягко улыбается, лицо и идентичность остаются как на исходном фото, естественное моргание, без искажения черт.'
+    }
+    if (id === 'product') {
+      return 'Медленный рекламный облёт товара: камера плавно обходит продукт, товар остаётся чётким и узнаваемым, студийный свет, без искажения формы.'
+    }
+    return 'Лёгкий живой ветер шевелит волосы и ткань, природа на фоне мягко движется, лицо человека сохраняется без изменений.'
+  }
+  if (id === 'hug') {
+    return 'Warm family hug: people gently embrace while keeping the original faces and features, natural smiles, calm light, no change of appearance, then the frame softly returns to the loved ones.'
+  }
+  if (id === 'smile') {
+    return 'The person gently turns toward the camera and smiles, the face and identity stay as in the source photo, natural blinking, no distorted features.'
+  }
+  if (id === 'product') {
+    return 'Slow product ad orbit: the camera smoothly circles the product, the item stays sharp and recognizable, studio light, no warped shape.'
+  }
+  return 'A light living wind moves hair and fabric, nature in the background moves softly, the person\'s face stays unchanged.'
+}
+
+function needsPhoto(mode: StudioMode) {
+  return mode === 'i2v' || mode === 'restore' || mode === 'lipsync'
+}
+
 export default function App() {
   const [lang, setLang] = useState<Lang>(() => readLang())
   const [credits, setCredits] = useState(0)
@@ -646,7 +675,7 @@ function Studio({
   const copy = t(lang)
   const [mode, setMode] = useState<StudioMode>('short')
   const available = useMemo(() => modelsFor(mode), [mode])
-  const [model, setModel] = useState<ModelId>(available[0].id)
+  const [model, setModel] = useState<ModelId>(available[0]?.id ?? 'hailuo')
   const [aspect, setAspect] = useState<Aspect>('9:16')
   const [duration, setDuration] = useState<Duration>('6s')
   const [photoUrl, setPhotoUrl] = useState<string>()
@@ -667,13 +696,16 @@ function Studio({
   const [faceRestore, setFaceRestore] = useState(false)
   const [faceLock, setFaceLock] = useState(true)
   const [endFrameLock, setEndFrameLock] = useState(false)
+  const [colorize, setColorize] = useState(false)
+  const [occasion, setOccasion] = useState('')
+  const [recipientName, setRecipientName] = useState('')
   const timer = useRef<number | null>(null)
   const resumeStarted = useRef(false)
   const generateCost = costForMode(mode, model, duration)
   const showDuration = (mode === 'i2v' || mode === 't2v' || mode === 'short') && model === 'hailuo'
 
   useEffect(() => {
-    if (!available.some((item) => item.id === model)) {
+    if (available.length > 0 && !available.some((item) => item.id === model)) {
       setModel(available[0].id)
     }
   }, [available, model])
@@ -707,7 +739,7 @@ function Studio({
 
   const changeMode = (next: StudioMode) => {
     setMode(next)
-    const nextModel = modelsFor(next)[0].id
+    const nextModel = modelsFor(next)[0]?.id ?? model
     setModel(nextModel)
     setDuration(defaultDuration(nextModel))
     if (next === 'short' || next === 'storyboard') setAspect('9:16')
@@ -787,11 +819,13 @@ function Studio({
     selectedModel: ModelId,
     sourceUrl?: string,
     cost?: number,
+    audioUrl?: string,
+    nextMode?: StudioMode,
   ) => {
     const item: GalleryItem = {
       id: `${Date.now()}`,
       createdAt: Date.now(),
-      mode: mode === 'i2v' || sourceUrl ? 'i2v' : mode,
+      mode: nextMode ?? mode,
       model: selectedModel,
       prompt: nextPrompt,
       aspect,
@@ -803,6 +837,7 @@ function Studio({
       sourceUrl,
       cost,
       seed: lockedSeed,
+      audioUrl,
     }
     const nextGallery = [item, ...gallery].slice(0, 12)
     setGallery(nextGallery)
@@ -813,20 +848,33 @@ function Studio({
   }
 
   const runGenerate = async (
-    kind: 'image' | 'video' | 'voice' | 'storyboard' | 'animate',
+    kind: 'image' | 'video' | 'voice' | 'storyboard' | 'animate' | 'restore' | 'lipsync' | 'song',
     extra?: { imageUrl?: string; prompt?: string; discount?: boolean; mode?: StudioMode; model?: ModelId; duration?: Duration },
   ) => {
-    const nextPrompt = (extra?.prompt ?? prompt).trim()
     const nextMode = extra?.mode ?? mode
+    const nextPrompt = (
+      extra?.prompt ??
+      (nextMode === 'song' ? `${occasion.trim()} ${recipientName.trim()}`.trim() : prompt)
+    ).trim()
     const nextDuration = extra?.duration ?? duration
     const selectedModel =
       extra?.model ||
       (kind === 'animate' && model !== 'live-portrait' && model !== 'hailuo' && model !== 'kling-pro' ? 'hailuo' : model)
-    if (!nextPrompt) {
+    if (nextMode === 'song') {
+      if (!(occasion.trim() && recipientName.trim()) && !extra?.prompt?.trim()) {
+        setError('prompt')
+        return null
+      }
+    } else if (nextMode === 'lipsync') {
+      if (!nextPrompt || nextPrompt.length > 200) {
+        setError('prompt')
+        return null
+      }
+    } else if (nextMode !== 'restore' && !nextPrompt) {
       setError('prompt')
       return null
     }
-    if ((nextMode === 'i2v' || kind === 'animate') && !(extra?.imageUrl || photoUrl)) {
+    if ((needsPhoto(nextMode) || kind === 'animate') && !(extra?.imageUrl || photoUrl)) {
       setError('photo')
       return null
     }
@@ -854,14 +902,14 @@ function Studio({
       return null
     }
 
-    const rawImage = extra?.imageUrl || (nextMode === 'i2v' || kind === 'animate' ? photoUrl : undefined)
+    const rawImage = extra?.imageUrl || (needsPhoto(nextMode) || kind === 'animate' ? photoUrl : undefined)
     const imageUrl = rawImage ? await toModelImageUrl(rawImage) : undefined
     const result = await requestGeneration(
       {
         kind,
         model: selectedModel,
         prompt: nextPrompt,
-        aspect: nextMode === 'i2v' || kind === 'animate' ? 'auto' : aspect,
+        aspect: needsPhoto(nextMode) || kind === 'animate' ? 'auto' : aspect,
         duration: nextDuration,
         lang,
         seed: currentSeed(),
@@ -869,6 +917,9 @@ function Studio({
         faceRestore: (nextMode === 'i2v' || kind === 'animate') && faceRestore,
         faceLock,
         endFrameLock: (nextMode === 'i2v' || kind === 'animate') && endFrameLock,
+        colorize: nextMode === 'restore' && colorize,
+        occasion: nextMode === 'song' ? occasion.trim() || extra?.prompt?.trim() : undefined,
+        recipientName: nextMode === 'song' ? recipientName.trim() : undefined,
         discount: Boolean(extra?.discount),
       },
       persistQueuedJob,
@@ -886,7 +937,16 @@ function Studio({
     setEnhanceNote('')
     if (busy) return
 
-    const kind = mode === 't2i' ? 'image' : mode === 'voice' ? 'voice' : mode === 'storyboard' ? 'storyboard' : 'video'
+    const kind =
+      mode === 't2i'
+        ? 'image'
+        : mode === 'voice'
+          ? 'voice'
+          : mode === 'storyboard'
+            ? 'storyboard'
+            : mode === 'restore' || mode === 'lipsync' || mode === 'song'
+              ? mode
+              : 'video'
     setBusy(true)
     setRenderingVideo(false)
     setProgress(8)
@@ -909,7 +969,7 @@ function Studio({
         createdAt: Date.now(),
         mode,
         model,
-        prompt: prompt.trim(),
+        prompt: mode === 'song' ? `${occasion.trim()}, ${recipientName.trim()}!` : prompt.trim(),
         aspect,
         duration,
         previewUrl: imageUrl || previewUrl,
@@ -921,6 +981,7 @@ function Studio({
         script: mode === 'short' || mode === 'storyboard' ? buildShortScript(prompt.trim(), lang) : undefined,
         frames,
         seed: result.seed ?? lockedSeed,
+        audioUrl: result.audioUrl,
       }
       const nextGallery = [item, ...gallery].slice(0, 12)
       setGallery(nextGallery)
@@ -963,7 +1024,15 @@ function Studio({
       const payload = job.payload
       const selectedModel = (typeof payload.model === 'string' ? payload.model : model) as ModelId
       const sourceUrl = typeof payload.imageUrl === 'string' ? payload.imageUrl : undefined
-      showVideoResult(result.url, job.prompt, selectedModel, sourceUrl, result.cost || job.cost)
+      const jobKind = typeof payload.kind === 'string' ? payload.kind : ''
+      const resumedMode: StudioMode =
+        jobKind === 'restore' || jobKind === 'lipsync' || jobKind === 'song'
+          ? jobKind
+          : sourceUrl
+            ? 'i2v'
+            : mode
+      setMode(resumedMode)
+      showVideoResult(result.url, job.prompt, selectedModel, sourceUrl, result.cost || job.cost, result.audioUrl, resumedMode)
       clearActiveJob()
       await chargeAfterResult(result.cost || job.cost, profile.credits)
     } catch (caught) {
@@ -994,7 +1063,7 @@ function Studio({
   const redoWithDiscount = async () => {
     if (!active || active.resultKind !== 'video' || busy) return
     const source = active.sourceUrl || photoUrl
-    if (active.mode === 'i2v' && !source) {
+    if (needsPhoto(active.mode) && !source) {
       setError('photo')
       return
     }
@@ -1012,9 +1081,9 @@ function Studio({
         setPhotoUrl(source)
         setPhotoName(active.sourceName || photoName)
       }
-      const generated = await runGenerate('video', {
+      const generated = await runGenerate(active.mode === 'restore' || active.mode === 'lipsync' || active.mode === 'song' ? active.mode : 'video', {
         prompt: active.prompt,
-        imageUrl: active.mode === 'i2v' ? source : undefined,
+        imageUrl: needsPhoto(active.mode) ? source : undefined,
         discount: true,
         mode: active.mode,
         model: active.model,
@@ -1027,6 +1096,7 @@ function Studio({
         generated.selectedModel,
         generated.imageUrl,
         generated.cost,
+        generated.result.audioUrl,
       )
       clearActiveJob()
       await chargeAfterResult(generated.result.cost || generated.cost, generated.currentCredits)
@@ -1161,9 +1231,15 @@ function Studio({
             <option value="i2v">{copy.modeI2v}</option>
             <option value="t2i">{copy.modeT2i}</option>
             <option value="voice">{copy.modeVoice}</option>
+            <option value="restore">{copy.modeRestore}</option>
+            <option value="lipsync">{copy.modeLipsync}</option>
+            <option value="song">{copy.modeSong}</option>
           </select>
         </div>
         {mode === 'storyboard' && <p className="muted">{copy.storyboardHint}</p>}
+        {mode === 'restore' && <p className="muted">{copy.restoreHint}</p>}
+        {mode === 'lipsync' && <p className="muted">{copy.lipsyncHint}</p>}
+        {mode === 'song' && <p className="muted">{copy.songHint}</p>}
         <label className="seed-lock">
           <input
             type="checkbox"
@@ -1202,7 +1278,7 @@ function Studio({
         {mode === 'i2v' && model === 'hailuo' && <p className="model-hint">{copy.hailuoHint}</p>}
         {mode === 'i2v' && model === 'kling-pro' && <p className="model-hint">{copy.klingHint}</p>}
         {mode === 'i2v' && model === 'live-portrait' && <div className="model-badge">{copy.livePortraitBadge}</div>}
-        {mode !== 'voice' && mode !== 'i2v' && (
+        {mode !== 'voice' && !needsPhoto(mode) && mode !== 'song' && (
           <div className="field">
             <label htmlFor="aspect">{copy.aspectLabel}</label>
             <select id="aspect" value={aspect} onChange={(event) => setAspect(event.target.value as Aspect)}>
@@ -1240,6 +1316,15 @@ function Studio({
             </span>
           </label>
         )}
+        {mode === 'restore' && (
+          <label className="seed-lock">
+            <input type="checkbox" checked={colorize} onChange={(event) => setColorize(event.target.checked)} />
+            <span>
+              <strong>{copy.colorizePhoto}</strong>
+              <small>{copy.colorizePhotoHint}</small>
+            </span>
+          </label>
+        )}
         {showDuration && (
           <div className="field">
             <label htmlFor="duration">{copy.durationLabel}</label>
@@ -1249,9 +1334,9 @@ function Studio({
             </select>
           </div>
         )}
-        {mode === 'i2v' && (
+        {needsPhoto(mode) && (
           <div className="field">
-            <label>{copy.modeI2v}</label>
+            <label>{mode === 'i2v' ? copy.modeI2v : mode === 'restore' ? copy.modeRestore : copy.modeLipsync}</label>
             <div className="photo-row">
               <label className="btn btn-ghost">
                 {copy.uploadPhoto}
@@ -1282,39 +1367,88 @@ function Studio({
             )}
           </div>
         )}
-        <div className="template-row" aria-label={copy.templatesLabel}>
-          <span>{copy.templatesLabel}</span>
-          <button className="btn btn-ghost" type="button" onClick={() => applyTemplate('ugc')}>
-            {copy.templateUgc}
+        {mode === 'i2v' && (
+          <div className="template-row" aria-label={copy.smartPresetsLabel}>
+            <span>{copy.smartPresetsLabel}</span>
+            <button className="btn btn-ghost" type="button" onClick={() => setPrompt(smartPresetPrompt('hug', lang))}>
+              {copy.presetHug}
+            </button>
+            <button className="btn btn-ghost" type="button" onClick={() => setPrompt(smartPresetPrompt('smile', lang))}>
+              {copy.presetSmile}
+            </button>
+            <button className="btn btn-ghost" type="button" onClick={() => setPrompt(smartPresetPrompt('product', lang))}>
+              {copy.presetProduct}
+            </button>
+            <button className="btn btn-ghost" type="button" onClick={() => setPrompt(smartPresetPrompt('nature', lang))}>
+              {copy.presetNature}
+            </button>
+          </div>
+        )}
+        {mode === 'song' && (
+          <>
+            <div className="field">
+              <label htmlFor="occasion">{copy.occasionLabel}</label>
+              <input
+                id="occasion"
+                value={occasion}
+                onChange={(event) => setOccasion(event.target.value)}
+                placeholder={copy.occasionPlaceholder}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="recipient">{copy.recipientLabel}</label>
+              <input
+                id="recipient"
+                value={recipientName}
+                onChange={(event) => setRecipientName(event.target.value)}
+                placeholder={copy.recipientPlaceholder}
+              />
+            </div>
+          </>
+        )}
+        {mode !== 'restore' && mode !== 'lipsync' && mode !== 'song' && (
+          <div className="template-row" aria-label={copy.templatesLabel}>
+            <span>{copy.templatesLabel}</span>
+            <button className="btn btn-ghost" type="button" onClick={() => applyTemplate('ugc')}>
+              {copy.templateUgc}
+            </button>
+            <button className="btn btn-ghost" type="button" onClick={() => applyTemplate('reels')}>
+              {copy.templateReels}
+            </button>
+            <button className="btn btn-ghost" type="button" onClick={() => applyTemplate('trailer')}>
+              {copy.templateTrailer}
+            </button>
+            <button className="btn btn-ghost" type="button" onClick={() => applyTemplate('animate')}>
+              {copy.templateAnimate}
+            </button>
+          </div>
+        )}
+        {mode !== 'song' && (
+          <div className="field">
+            <label htmlFor="prompt">{mode === 'lipsync' ? copy.speechLabel : copy.promptLabel}</label>
+            <textarea
+              id="prompt"
+              value={prompt}
+              maxLength={mode === 'lipsync' ? 200 : undefined}
+              onChange={(event) => {
+                setPrompt(mode === 'lipsync' ? event.target.value.slice(0, 200) : event.target.value)
+                setEnhanceNote('')
+              }}
+              placeholder={mode === 'lipsync' ? copy.speechPlaceholder : copy.promptPlaceholder}
+            />
+            {mode === 'lipsync' && <p className="muted">{prompt.length}/200</p>}
+          </div>
+        )}
+        {mode !== 'lipsync' && mode !== 'song' && (
+          <button className="btn btn-magic" type="button" disabled={busy} onClick={enhance} style={{ marginBottom: 12 }}>
+            {copy.enhancePrompt}
           </button>
-          <button className="btn btn-ghost" type="button" onClick={() => applyTemplate('reels')}>
-            {copy.templateReels}
-          </button>
-          <button className="btn btn-ghost" type="button" onClick={() => applyTemplate('trailer')}>
-            {copy.templateTrailer}
-          </button>
-          <button className="btn btn-ghost" type="button" onClick={() => applyTemplate('animate')}>
-            {copy.templateAnimate}
-          </button>
-        </div>
-        <div className="field">
-          <label htmlFor="prompt">{copy.promptLabel}</label>
-          <textarea
-            id="prompt"
-            value={prompt}
-            onChange={(event) => {
-              setPrompt(event.target.value)
-              setEnhanceNote('')
-            }}
-            placeholder={copy.promptPlaceholder}
-          />
-        </div>
-        <button className="btn btn-magic" type="button" disabled={busy} onClick={enhance} style={{ marginBottom: 12 }}>
-          {copy.enhancePrompt}
-        </button>
+        )}
         {enhanceNote && <p className="enhance-note">{enhanceNote}</p>}
         {error === 'enhance' && <div className="alert">{copy.enhanceNeed}</div>}
-        {error === 'prompt' && <div className="alert">{copy.needPrompt}</div>}
+        {error === 'prompt' && (
+          <div className="alert">{mode === 'lipsync' ? copy.needSpeech : mode === 'song' ? copy.needOccasion : copy.needPrompt}</div>
+        )}
         {error === 'photo' && <div className="alert">{copy.needPhoto}</div>}
         {profileError && <div className="alert">{profileError}</div>}
         {error === 'spend' && <div className="alert">{spendError || copy.authSpendError}</div>}
@@ -1387,7 +1521,10 @@ function Studio({
             ) : (
               <div className="result-frame">
                 {active.resultKind === 'video' ? (
-                  <video className="object-contain max-h-80 w-full bg-black/40" src={active.resultUrl} controls playsInline />
+                  <>
+                    <video className="object-contain max-h-80 w-full bg-black/40" src={active.resultUrl} controls playsInline />
+                    {active.audioUrl && <audio src={active.audioUrl} controls />}
+                  </>
                 ) : active.resultKind === 'audio' ? (
                   <audio src={active.resultUrl || active.previewUrl} controls />
                 ) : (

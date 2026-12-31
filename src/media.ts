@@ -62,7 +62,18 @@ export async function toModelImageUrl(src: string) {
 export async function downloadResult(item: GalleryItem) {
   const source = item.resultUrl
   if (!source) throw new Error('Generated file URL is missing')
-  const extension = item.resultKind === 'audio' ? 'wav' : item.resultKind === 'video' || item.mode === 't2v' || item.mode === 'i2v' || item.mode === 'short' ? 'mp4' : 'png'
+  const extension =
+    item.resultKind === 'audio'
+      ? 'wav'
+      : item.resultKind === 'video' ||
+          item.mode === 't2v' ||
+          item.mode === 'i2v' ||
+          item.mode === 'short' ||
+          item.mode === 'restore' ||
+          item.mode === 'lipsync' ||
+          item.mode === 'song'
+        ? 'mp4'
+        : 'png'
   if (item.resultKind === 'video' && !source.startsWith('http')) {
     throw new Error('Generated video URL is missing')
   }

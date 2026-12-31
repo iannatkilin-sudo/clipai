@@ -9,9 +9,12 @@ export const CREDIT_COSTS = {
   seedance: 25,
   klingV3: 20,
   veoFast: 18,
+  restore: 22,
+  lipsync: 9,
+  song: 25,
 } as const
 
-export type GenerateKind = 'image' | 'video' | 'voice' | 'storyboard' | 'animate'
+export type GenerateKind = 'image' | 'video' | 'voice' | 'storyboard' | 'animate' | 'restore' | 'lipsync' | 'song'
 
 export function durationSeconds(value?: string) {
   const seconds = Number(String(value || '6').replace(/s$/i, ''))
@@ -40,8 +43,14 @@ export function costFor(kind: GenerateKind, model?: string, duration?: string, d
         ? CREDIT_COSTS.voice
         : kind === 'storyboard'
           ? CREDIT_COSTS.storyboard
-          : kind === 'video' || kind === 'animate'
-            ? videoCredits(model, duration)
-            : CREDIT_COSTS.hailuo
+          : kind === 'restore'
+            ? CREDIT_COSTS.restore
+            : kind === 'lipsync'
+              ? CREDIT_COSTS.lipsync
+              : kind === 'song'
+                ? CREDIT_COSTS.song
+                : kind === 'video' || kind === 'animate'
+                  ? videoCredits(model, duration)
+                  : CREDIT_COSTS.hailuo
   return discount ? discountedCredits(cost) : cost
 }

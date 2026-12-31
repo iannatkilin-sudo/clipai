@@ -9,6 +9,9 @@ export const maxDuration = 300
 // If Hailuo 2.3 Fast text-to-video is missing or deprecated, submit falls back to fal-ai/minimax/hailuo-2.3/standard/text-to-video.
 // If fal-ai/live-portrait returns deprecated, 404, or 422, submit falls back to fal-ai/minimax/hailuo-02-fast/image-to-video.
 // Face Restore: fal-ai/codeformer
+// Photo Restore + Animate: fal-ai/gfpgan (fallback fal-ai/codeformer), optional fal-ai/ddcolor, then Hailuo 2.3 Fast or MiniMax H3 image-to-video.
+// Talking Photo: Kokoro or F5-TTS, then fal-ai/sadtalker (fallback minimax/h3-max/lip-sync/image-to-video).
+// AI Song Card: fal-ai/flux/schnell plus fal-ai/minimax-music/v2, then MiniMax H3 image-to-video with the song as target audio.
 // Hailuo 2.3 Fast is the default Photo → Video model. Hailuo receives image_url, prompt, duration "6" or "10", and prompt_optimizer: false.
 // Kling 2.6 Pro image-to-video uses start_image_url, prompt, duration "5", and generate_audio: false.
 // End Frame Lock is off by default. When enabled, end_image_url: image_url is sent to Kling so the last frame matches the source photo.

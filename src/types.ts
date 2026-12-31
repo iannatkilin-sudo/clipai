@@ -1,6 +1,6 @@
 export type Lang = 'ru' | 'en'
 export type View = 'landing' | 'studio' | 'privacy' | 'terms'
-export type StudioMode = 'short' | 'storyboard' | 't2v' | 'i2v' | 't2i' | 'voice'
+export type StudioMode = 'short' | 'storyboard' | 't2v' | 'i2v' | 't2i' | 'voice' | 'restore' | 'lipsync' | 'song'
 export type ResultKind = 'image' | 'video' | 'audio' | 'storyboard'
 export type Aspect = '16:9' | '9:16' | '1:1'
 export type Duration = '5s' | '6s' | '8s' | '10s'
@@ -28,6 +28,7 @@ export type GalleryItem = {
   script?: string
   frames?: { url: string; caption: string }[]
   seed?: number | null
+  audioUrl?: string
 }
 
 export type StudioDraft = {
