@@ -7,7 +7,7 @@ import {
   fillModeLabel,
   t,
 } from './i18n'
-import { fetchProfile, spendProfileCredits } from './lib/profile'
+import { fetchProfile, spendProfileMinutes } from './lib/profile'
 import { MUSIC_CATEGORIES, MUSIC_TRACKS, playMusicPreview, setMusicPreviewVolume, stopMusicPreview } from './music'
 import { clipsForJob, formatTimecode, markDuplicates, minutesForDuration, rebuildCaptionWords, retimedClip } from './repurpose'
 import type {
@@ -216,7 +216,7 @@ export function Studio({
     try {
       if (userId && cost > 0) {
         const profile = await fetchProfile(userId)
-        if (profile.credits < cost) {
+        if (profile.minutes < cost) {
           setError(copy.insufficientBalance)
           setPhase('pick')
           onRenderNotice({ active: false, ready: false, pct: 0 })
@@ -226,8 +226,8 @@ export function Studio({
       await runSteps(RENDER_STEPS, Math.max(8, chosen.length * 3))
       if (userId && cost > 0) {
         const profile = await fetchProfile(userId)
-        const spent = await spendProfileCredits(userId, cost, profile.credits)
-        setMinutes(spent.credits)
+        const spent = await spendProfileMinutes(userId, cost, profile.minutes)
+        setMinutes(spent.minutes)
         const nextKey = sourceKey(job, sourceSeconds)
         setPaidSources((current) => (current.includes(nextKey) ? current : [...current, nextKey]))
       }

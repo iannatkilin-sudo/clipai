@@ -107,8 +107,10 @@ function bearer(request: Request) {
 
 async function requireUser(request: Request) {
   const token = bearer(request)
-  const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL
-  const anon = process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY
+  const supabaseUrl =
+    process.env.VITE_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL
+  const anon =
+    process.env.VITE_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY
   if (!token) throw new Error('Sign in to generate.')
   if (!supabaseUrl || !anon) throw new Error('Supabase is not configured')
 
@@ -119,15 +121,25 @@ async function requireUser(request: Request) {
   if (!userResponse.ok || !user.id) throw new Error(user.message || 'Sign in to generate.')
 
   const profileResponse = await fetch(
-    `${supabaseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(user.id)}&select=id,credits`,
+    `${supabaseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(user.id)}&select=id,email,minutes_balance,credits,plan`,
     { headers: { Authorization: `Bearer ${token}`, apikey: anon } },
   )
-  const profiles = (await profileResponse.json()) as { credits?: number; message?: string }[] | { message?: string }
+  let profiles = (await profileResponse.json()) as
+    | { minutes_balance?: number; credits?: number; message?: string }[]
+    | { message?: string }
   if (!profileResponse.ok) {
-    const message = !Array.isArray(profiles) ? profiles.message : 'Could not read profile credits'
-    throw new Error(message || 'Could not read profile credits')
+    const retry = await fetch(
+      `${supabaseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(user.id)}&select=id,credits`,
+      { headers: { Authorization: `Bearer ${token}`, apikey: anon } },
+    )
+    profiles = (await retry.json()) as { credits?: number; message?: string }[] | { message?: string }
+    if (!retry.ok) {
+      const message = !Array.isArray(profiles) ? profiles.message : 'Could not read profile minutes'
+      throw new Error(message || 'Could not read profile minutes')
+    }
   }
-  const credits = Array.isArray(profiles) ? Number(profiles[0]?.credits ?? 0) : 0
+  const row = Array.isArray(profiles) ? profiles[0] : undefined
+  const credits = Number(row?.minutes_balance ?? row?.credits ?? 0)
   return { id: user.id, email: user.email || '', credits: Number.isFinite(credits) ? credits : 0 }
 }
 

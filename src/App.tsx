@@ -16,7 +16,7 @@ import {
   speechLangLabel,
   t,
 } from './i18n'
-import { addProfileMinutes, fetchProfile } from './lib/profile'
+import { addProfileMinutes, fetchProfile, saveProfilePlan } from './lib/profile'
 import { ensureSession, supabase } from './lib/supabase'
 import { FaqAccordion, HeroDemo, HowSchemes, PreviewEditorMock, ResultsCarousel } from './LandingShowcase'
 import { minutesForDuration, parseSourceUrl } from './repurpose'
@@ -87,7 +87,11 @@ export default function App() {
       try {
         const profile = await fetchProfile(nextUserId, email)
         if (!active) return
-        setMinutes(profile.credits)
+        setMinutes(profile.minutes)
+        if (profile.plan === 'starter' || profile.plan === 'pro') {
+          setPlan(profile.plan)
+          localStorage.setItem('clipai-plan', profile.plan)
+        }
         if (profile.email) setUserEmail(profile.email)
       } catch (caught) {
         if (!active) return
@@ -195,7 +199,7 @@ export default function App() {
                 {copy.langRu}
               </button>
             </div>
-            {(userId || minutes > 0) && <span className="minutes-badge">{copy.minutesBadge(minutes)}</span>}
+            {userId && <span className="minutes-badge">{copy.minutesBadge(minutes)}</span>}
             {renderNotice.active && (
               <button className="btn btn-ghost" type="button" onClick={() => go('studio')}>
                 {copy.renderBackground(renderNotice.pct)}
@@ -352,13 +356,13 @@ export default function App() {
           billing={billing}
           period={period}
           userId={userId}
-          minutes={minutes}
           onClose={() => setPayPlan(null)}
           onPaid={(nextMinutes) => {
             setMinutes(nextMinutes)
             if (payPlan === 'starter' || payPlan === 'pro') {
               setPlan(payPlan)
               localStorage.setItem('clipai-plan', payPlan)
+              if (userId) void saveProfilePlan(userId, payPlan)
             }
             setPayPlan(null)
             setPayNotice(copy.paySuccess)
@@ -859,7 +863,6 @@ function PayModal({
   billing,
   period,
   userId,
-  minutes,
   onClose,
   onPaid,
 }: {
@@ -868,7 +871,6 @@ function PayModal({
   billing: Billing
   period: BillPeriod
   userId: string | null
-  minutes: number
   onClose: () => void
   onPaid: (nextMinutes: number) => void
 }) {
@@ -915,12 +917,12 @@ function PayModal({
     setBusy(true)
     setError('')
     try {
-      if (userId) {
-        const profile = await addProfileMinutes(userId, minutesToAdd)
-        onPaid(profile.credits)
+      if (!userId) {
+        setError(copy.payNeedAuth)
         return
       }
-      onPaid(minutes + minutesToAdd)
+      const profile = await addProfileMinutes(userId, minutesToAdd)
+      onPaid(profile.minutes)
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : String(caught)
       console.error(message)

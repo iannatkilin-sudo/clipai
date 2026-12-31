@@ -62,6 +62,7 @@ export default defineConfig(({ mode }) => {
   }
 
   return {
+    envPrefix: ['VITE_', 'NEXT_PUBLIC_'],
     plugins: [react(), apiPlugin()],
     server: {
       host: '127.0.0.1',
