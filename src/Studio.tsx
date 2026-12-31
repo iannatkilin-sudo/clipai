@@ -49,9 +49,8 @@ function formatEta(total: number) {
   return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
 }
 
-function selectedCost(clips: ViralClip[], ids: string[]) {
-  const seconds = clips.filter((clip) => ids.includes(clip.id)).reduce((sum, clip) => sum + Math.max(1, clip.end - clip.start), 0)
-  return ids.length === 0 ? 0 : minutesForDuration(seconds)
+function sourceKey(job: RepurposeJob, seconds: number) {
+  return `${job.sourceName}|${job.sourceKind}|${Math.round(seconds)}`
 }
 
 export type RenderNotice = {
@@ -100,6 +99,8 @@ export function Studio({
   const [selected, setSelected] = useState<string[]>([])
   const [clips, setClips] = useState<ViralClip[]>([])
   const [duration, setDuration] = useState(180)
+  const [sourceSeconds, setSourceSeconds] = useState(0)
+  const [previewId, setPreviewId] = useState<string | null>(null)
   const [stepIndex, setStepIndex] = useState(-1)
   const [pct, setPct] = useState(0)
   const [eta, setEta] = useState(0)
@@ -109,9 +110,14 @@ export function Studio({
   const [exportingId, setExportingId] = useState<string | null>(null)
   const [longOpen, setLongOpen] = useState(false)
   const startedFor = useRef('')
-  const editorClip = clips.find((clip) => clip.id === editorId) ?? null
+  const [paidSources, setPaidSources] = useState<string[]>([])
+  const editorClip = clips.find((clip) => clip.id === editorId) ?? moments.find((clip) => clip.id === editorId) ?? null
   const lockedCount = moments.filter((clip) => clip.locked).length
-  const cost = guest ? 0 : selectedCost(moments, selected)
+  const sourceMinutes = sourceSeconds > 0 ? minutesForDuration(sourceSeconds) : 0
+  const paidKey = job ? sourceKey(job, sourceSeconds) : ''
+  const alreadyPaid = Boolean(paidKey && paidSources.includes(paidKey))
+  const cost = guest || alreadyPaid ? 0 : sourceMinutes
+  const shortfall = Boolean(userId && cost > minutes)
 
   const stepLabel = (step: ProcessStep) => {
     if (step === 'load') return copy.stepLoad
@@ -178,8 +184,14 @@ export function Studio({
         watermark: guest,
       }))
       setDuration(nextDuration > 0 ? nextDuration : 180)
+      setSourceSeconds(nextDuration > 0 ? nextDuration : 180)
       setMoments(found)
-      setSelected(found.filter((clip) => !clip.locked).slice(0, guest ? 3 : found.length).map((clip) => clip.id))
+      setSelected(
+        found
+          .filter((clip) => !clip.locked && !clip.duplicate)
+          .slice(0, guest ? 3 : found.length)
+          .map((clip) => clip.id),
+      )
       setPhase('pick')
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : String(caught)
@@ -193,25 +205,31 @@ export function Studio({
     if (!job) return
     const chosen = moments.filter((clip) => selected.includes(clip.id) && !clip.locked)
     if (chosen.length === 0) return
+    if (shortfall) {
+      setError(copy.insufficientBalance)
+      return
+    }
     setError('')
     setPhase('render')
     setCollapsed(false)
     onRenderNotice({ active: true, ready: false, pct: 4 })
     try {
-      if (userId) {
+      if (userId && cost > 0) {
         const profile = await fetchProfile(userId)
         if (profile.credits < cost) {
-          setError(copy.insufficient(cost))
+          setError(copy.insufficientBalance)
           setPhase('pick')
           onRenderNotice({ active: false, ready: false, pct: 0 })
           return
         }
       }
       await runSteps(RENDER_STEPS, Math.max(8, chosen.length * 3))
-      if (userId) {
+      if (userId && cost > 0) {
         const profile = await fetchProfile(userId)
         const spent = await spendProfileCredits(userId, cost, profile.credits)
         setMinutes(spent.credits)
+        const nextKey = sourceKey(job, sourceSeconds)
+        setPaidSources((current) => (current.includes(nextKey) ? current : [...current, nextKey]))
       }
       setClips(chosen.map((clip) => ({ ...clip, watermark: guest, locked: false })))
       setPhase('ready')
@@ -340,46 +358,121 @@ export function Studio({
                   />
                   <span>
                     <strong>{clip.title}</strong>
-                    {clip.duplicate && <em className="dup-badge">{copy.duplicateBadge}</em>}
+                    {clip.duplicate && (
+                      <em className="dup-badge" title={copy.duplicateHint}>
+                        {copy.duplicateBadge}
+                      </em>
+                    )}
                     <em className={`score-badge score-${clip.score >= 95 ? 'high' : clip.score >= 90 ? 'mid' : 'low'}`}>
                       {clip.score}/100
                     </em>
                   </span>
                 </label>
                 {!clip.locked && (
-                  <div className="trim-row">
-                    <span>{formatTimecode(clip.start)}</span>
-                    <input
-                      type="range"
-                      min={0}
-                      max={duration}
-                      step={0.1}
-                      value={clip.start}
-                      onChange={(event) => {
-                        const start = Math.min(Number(event.target.value), clip.end - 3)
-                        updateClip(retimedClip(clip, start, clip.end))
-                      }}
-                    />
-                    <input
-                      type="range"
-                      min={0}
-                      max={duration}
-                      step={0.1}
-                      value={clip.end}
-                      onChange={(event) => {
-                        const end = Math.max(Number(event.target.value), clip.start + 3)
-                        updateClip(retimedClip(clip, clip.start, end))
-                      }}
-                    />
-                    <span>{formatTimecode(clip.end)}</span>
-                  </div>
+                  <>
+                    <div className="trim-row">
+                      <button
+                        className="btn btn-ghost nudge-btn"
+                        type="button"
+                        onClick={() => updateClip(retimedClip(clip, Math.max(0, Math.min(clip.end - 3, clip.start - 1)), clip.end))}
+                      >
+                        {copy.nudgeMinus}
+                      </button>
+                      <span>{formatTimecode(clip.start)}</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={duration}
+                        step={0.1}
+                        value={clip.start}
+                        onChange={(event) => {
+                          const start = Math.min(Number(event.target.value), clip.end - 3)
+                          updateClip(retimedClip(clip, start, clip.end))
+                        }}
+                      />
+                      <button
+                        className="btn btn-ghost nudge-btn"
+                        type="button"
+                        onClick={() =>
+                          updateClip(retimedClip(clip, Math.min(clip.end - 3, clip.start + 1), clip.end))
+                        }
+                      >
+                        {copy.nudgePlus}
+                      </button>
+                    </div>
+                    <div className="trim-row">
+                      <button
+                        className="btn btn-ghost nudge-btn"
+                        type="button"
+                        onClick={() =>
+                          updateClip(retimedClip(clip, clip.start, Math.max(clip.start + 3, clip.end - 1)))
+                        }
+                      >
+                        {copy.nudgeMinus}
+                      </button>
+                      <span>{formatTimecode(clip.end)}</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={duration}
+                        step={0.1}
+                        value={clip.end}
+                        onChange={(event) => {
+                          const end = Math.max(Number(event.target.value), clip.start + 3)
+                          updateClip(retimedClip(clip, clip.start, end))
+                        }}
+                      />
+                      <button
+                        className="btn btn-ghost nudge-btn"
+                        type="button"
+                        onClick={() =>
+                          updateClip(retimedClip(clip, clip.start, Math.min(duration, clip.end + 1)))
+                        }
+                      >
+                        {copy.nudgePlus}
+                      </button>
+                    </div>
+                    {job && (
+                      <ExcerptPreview
+                        lang={lang}
+                        job={job}
+                        clip={clip}
+                        playing={previewId === clip.id}
+                        onToggle={() => setPreviewId((current) => (current === clip.id ? null : clip.id))}
+                      />
+                    )}
+                  </>
                 )}
                 {clip.locked && <span className="lock-mark">🔒</span>}
               </article>
             ))}
           </div>
-          <p className="render-summary">{copy.renderSummary(selected.length, cost)}</p>
-          <button className="btn btn-primary" type="button" onClick={() => void renderSelected()}>
+          <div className="render-summary-row">
+            <p className="render-summary">{copy.renderSummary(sourceMinutes, minutes)}</p>
+            <button
+              className="btn btn-ghost"
+              type="button"
+              onClick={() => {
+                const duplicateIds = moments.filter((clip) => clip.duplicate && !clip.locked).map((clip) => clip.id)
+                const anySelected = duplicateIds.some((id) => selected.includes(id))
+                setSelected((current) =>
+                  anySelected
+                    ? current.filter((id) => !duplicateIds.includes(id))
+                    : [...new Set([...current, ...duplicateIds])],
+                )
+              }}
+            >
+              {copy.toggleDuplicates}
+            </button>
+          </div>
+          <p className="muted">{copy.costNote}</p>
+          {shortfall && <div className="alert">{copy.insufficientBalance}</div>}
+          <button
+            className="btn btn-primary"
+            type="button"
+            disabled={selected.length === 0 || shortfall}
+            onClick={() => void renderSelected()}
+          >
             {copy.renderSelected}
           </button>
           {guest && (
@@ -468,6 +561,67 @@ export function Studio({
           }}
         />
       )}
+    </div>
+  )
+}
+
+function ExcerptPreview({
+  lang,
+  job,
+  clip,
+  playing,
+  onToggle,
+}: {
+  lang: Lang
+  job: RepurposeJob
+  clip: ViralClip
+  playing: boolean
+  onToggle: () => void
+}) {
+  const copy = t(lang)
+  const videoRef = useRef<HTMLVideoElement | null>(null)
+  const stopRef = useRef(onToggle)
+  const playable = job.sourceKind === 'file' || job.sourceKind === 'direct' || job.sourceKind === 'drive'
+
+  useEffect(() => {
+    stopRef.current = onToggle
+  }, [onToggle])
+
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video || !playable) return
+    if (!playing) {
+      video.pause()
+      return
+    }
+    video.currentTime = clip.start
+    void video.play()
+    const onTime = () => {
+      if (video.currentTime >= clip.end) {
+        video.pause()
+        stopRef.current()
+      }
+    }
+    video.addEventListener('timeupdate', onTime)
+    return () => video.removeEventListener('timeupdate', onTime)
+  }, [clip.end, clip.start, playable, playing])
+
+  return (
+    <div className="excerpt-preview">
+      <button className="btn btn-ghost" type="button" onClick={onToggle}>
+        {playing ? copy.previewStop : copy.previewExcerpt}
+      </button>
+      {playing && playable && (
+        <video ref={videoRef} className="excerpt-video" src={job.sourceUrl} playsInline controls={false} />
+      )}
+      {playing && !playable && job.sourceKind === 'youtube' && job.youtubeId && (
+        <iframe
+          title={clip.title}
+          src={`https://www.youtube.com/embed/${job.youtubeId}?start=${Math.floor(clip.start)}&end=${Math.ceil(clip.end)}&autoplay=1&rel=0`}
+          allow="autoplay; encrypted-media"
+        />
+      )}
+      {playing && !playable && job.sourceKind !== 'youtube' && <p className="muted">{copy.previewNeedFile}</p>}
     </div>
   )
 }
@@ -624,7 +778,11 @@ function ClipCard({
 
   return (
     <article className={`card clip-card ${clip.duplicate ? 'duplicate' : ''}`}>
-      {clip.duplicate && <span className="dup-badge">{copy.duplicateBadge}</span>}
+      {clip.duplicate && (
+        <span className="dup-badge" title={copy.duplicateHint}>
+          {copy.duplicateBadge}
+        </span>
+      )}
       <button
         className={`score-badge score-${clip.score >= 95 ? 'high' : clip.score >= 90 ? 'mid' : 'low'}`}
         type="button"
@@ -748,7 +906,15 @@ function ClipCard({
         </button>
       )}
       <div className="clip-actions">
-        <button className="btn btn-ghost" type="button" onClick={onEdit}>
+        <button
+          className="btn btn-ghost"
+          type="button"
+          onClick={(event) => {
+            event.preventDefault()
+            event.stopPropagation()
+            onEdit()
+          }}
+        >
           {copy.editSubtitles}
         </button>
         {plan === 'free' ? (

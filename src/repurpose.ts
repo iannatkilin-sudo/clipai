@@ -229,7 +229,7 @@ export function buildClips(job: RepurposeJob, sourceDuration: number, lang: Lang
     const start = Math.min(duration - clipLength, index * gap)
     const end = Math.min(duration, start + clipLength)
     const copy = clipCopy(index, lang, job.speechLang, job.topic)
-    const score = Math.max(84, 98 - index)
+    const score = [97, 93, 88, 84, 79, 76, 73, 71, 68, 64][index] ?? 64
     return {
       id: `clip-${index + 1}-${Math.round(start * 10)}`,
       title: copy.title,
@@ -276,7 +276,7 @@ export function buildClips(job: RepurposeJob, sourceDuration: number, lang: Lang
       id: `${clip.id}-dup`,
       start,
       end,
-      score: Math.max(80, source.score - 6),
+      score: Math.max(61, source.score - 5),
       captions: {
         ...clip.captions,
         words: splitWords(clip.captions.text, start, end),

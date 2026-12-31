@@ -637,7 +637,15 @@ function LaunchPanel({
                 type="button"
                 onClick={() => setCaptionStyle(value)}
               >
-                <span className={`caption-sample ${value}`}>{copy.stylePreview}</span>
+                <span className={`caption-sample ${value}`}>
+                  {value === 'karaoke'
+                    ? copy.stylePreview.split(' ').map((word) => (
+                        <span className="karaoke-word" key={word}>
+                          {word}{' '}
+                        </span>
+                      ))
+                    : copy.stylePreview}
+                </span>
                 <strong>{captionStyleLabel(value, lang)}</strong>
               </button>
             ))}
