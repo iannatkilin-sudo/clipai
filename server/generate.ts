@@ -38,8 +38,14 @@ type GenerateBody = {
 const QUEUE_MODELS = new Set([
   'fal-ai/codeformer',
   'fal-ai/live-portrait',
+  'fal-ai/minimax/hailuo-2.3-fast/standard/image-to-video',
+  'fal-ai/minimax/hailuo-2.3/standard/text-to-video',
   'fal-ai/minimax/hailuo-02/standard/image-to-video',
   'fal-ai/minimax/hailuo-02/standard/text-to-video',
+  'fal-ai/kling-video/v2.6/pro/image-to-video',
+  'fal-ai/kling-video/v2.6/pro/text-to-video',
+  'fal-ai/kling-video/v3/pro/image-to-video',
+  'fal-ai/kling-video/v3/pro/text-to-video',
   'fal-ai/kling-video/v2.1/pro/image-to-video',
   'fal-ai/kling-video/v2.1/pro/text-to-video',
   'fal-ai/kling-video/v2.1/master/text-to-video',
@@ -50,10 +56,10 @@ const QUEUE_MODELS = new Set([
 const IMAGE_MODEL = 'fal-ai/flux/schnell'
 const LIVE_PORTRAIT_MODEL = 'fal-ai/live-portrait'
 const LIVE_PORTRAIT_DRIVER = 'https://storage.googleapis.com/falserverless/model_tests/live-portrait/liveportrait-example.mp4'
-const HAILUO_I2V_MODEL = 'fal-ai/minimax/hailuo-02/standard/image-to-video'
-const HAILUO_T2V_MODEL = 'fal-ai/minimax/hailuo-02/standard/text-to-video'
-const KLING_PRO_I2V_MODEL = 'fal-ai/kling-video/v2.1/pro/image-to-video'
-const KLING_PRO_T2V_MODELS = ['fal-ai/kling-video/v2.1/pro/text-to-video', 'fal-ai/kling-video/v2.1/master/text-to-video']
+const HAILUO_I2V_MODEL = 'fal-ai/minimax/hailuo-2.3-fast/standard/image-to-video'
+const HAILUO_T2V_MODEL = 'fal-ai/minimax/hailuo-2.3/standard/text-to-video'
+const KLING_PRO_I2V_MODELS = ['fal-ai/kling-video/v2.6/pro/image-to-video', 'fal-ai/kling-video/v3/pro/image-to-video']
+const KLING_PRO_T2V_MODELS = ['fal-ai/kling-video/v2.6/pro/text-to-video', 'fal-ai/kling-video/v3/pro/text-to-video']
 const FACE_NEGATIVE_PROMPT =
   'different person, face swap, altered facial features, morphing, distorted jaw, deformed jawline, crooked teeth, missing teeth, unnatural teeth, mutated mouth, distorted eyes, deformed face, warped facial geometry, blurry face, deformed hands'
 const FACE_LOCK_PROMPT =
@@ -159,7 +165,19 @@ function endFramePrompt(prompt: string, endFrameLock: boolean) {
 }
 
 async function submitHailuo(model: string, input: Record<string, unknown>, seconds: number) {
-  return falSubmit(model, { ...input, duration: hailuoDuration(seconds), ...SILENT_VIDEO })
+  return falSubmit(model, { ...input, duration: hailuoDuration(seconds), prompt_optimizer: false })
+}
+
+async function submitKling(models: string[], input: Record<string, unknown>) {
+  let lastError = 'Fal submit failed'
+  for (const falModel of models) {
+    try {
+      return await falSubmit(falModel, input)
+    } catch (caught) {
+      lastError = caught instanceof Error ? caught.message : String(caught)
+    }
+  }
+  throw new Error(lastError)
 }
 
 async function submitVideoJob(
@@ -193,42 +211,37 @@ async function submitVideoJob(
       })
     }
     if (selected === 'kling-pro') {
-      return falSubmit(KLING_PRO_I2V_MODEL, {
+      return submitKling(KLING_PRO_I2V_MODELS, {
         prompt: motionPrompt,
-        image_url: imageUrlValue,
+        start_image_url: imageUrlValue,
         duration: '5',
         negative_prompt: FACE_NEGATIVE_PROMPT,
         ...KLING_CFG,
         ...SILENT_VIDEO,
-        ...(endFrameLock ? { tail_image_url: imageUrlValue } : {}),
+        ...(endFrameLock ? { end_image_url: imageUrlValue } : {}),
       })
     }
-    return submitHailuo(HAILUO_I2V_MODEL, {
-      prompt: motionPrompt,
-      image_url: imageUrlValue,
-      ...(endFrameLock ? { end_image_url: imageUrlValue } : {}),
-    }, seconds)
+    return submitHailuo(
+      HAILUO_I2V_MODEL,
+      {
+        prompt: motionPrompt,
+        image_url: imageUrlValue,
+      },
+      seconds,
+    )
   }
 
   const selected = videoModel(model)
   const textPrompt = lockedPrompt(prompt, faceLock)
   if (selected === 'kling-pro') {
-    let lastError = 'Fal submit failed'
-    for (const falModel of KLING_PRO_T2V_MODELS) {
-      try {
-        return await falSubmit(falModel, {
-          prompt: textPrompt,
-          duration: '5',
-          aspect_ratio: aspect === 'auto' ? '16:9' : aspect,
-          negative_prompt: FACE_NEGATIVE_PROMPT,
-          ...KLING_CFG,
-          ...SILENT_VIDEO,
-        })
-      } catch (caught) {
-        lastError = caught instanceof Error ? caught.message : String(caught)
-      }
-    }
-    throw new Error(lastError)
+    return submitKling(KLING_PRO_T2V_MODELS, {
+      prompt: textPrompt,
+      duration: '5',
+      aspect_ratio: aspect === 'auto' ? '16:9' : aspect,
+      negative_prompt: FACE_NEGATIVE_PROMPT,
+      ...KLING_CFG,
+      ...SILENT_VIDEO,
+    })
   }
 
   return submitHailuo(HAILUO_T2V_MODEL, { prompt: textPrompt }, seconds)

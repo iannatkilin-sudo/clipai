@@ -4,14 +4,15 @@ export const maxDuration = 300
 
 // Vercel serverless entry for Fal.ai generation.
 // Image / storyboard: fal-ai/flux/schnell
-// Text → video: fal-ai/minimax/hailuo-02/standard/text-to-video, fal-ai/kling-video/v2.1/pro/text-to-video
-// Photo → video: fal-ai/minimax/hailuo-02/standard/image-to-video, fal-ai/kling-video/v2.1/pro/image-to-video, fal-ai/live-portrait
+// Text → video: fal-ai/minimax/hailuo-2.3/standard/text-to-video, fal-ai/kling-video/v2.6/pro/text-to-video
+// Photo → video: fal-ai/minimax/hailuo-2.3-fast/standard/image-to-video, fal-ai/kling-video/v2.6/pro/image-to-video, fal-ai/live-portrait
+// Hailuo 2.3 Fast is image-to-video only on Fal; Text → Video uses Hailuo 2.3 Standard.
 // Face Restore: fal-ai/codeformer
-// Video audio is disabled with generate_audio: false
-// Hailuo 02 Standard is the default Photo → Video model. Hailuo receives duration "6" or "10".
-// Kling v2.1 Pro receives duration "5" and cfg_scale 0.55 so faces stay recognizable while people can still move.
-// Every video model is submitted with generate_audio: false.
-// End Frame Lock is off by default. When enabled, tail_image_url: image_url is sent to Kling and end_image_url: image_url to Hailuo so the last frame matches the source photo.
+// Hailuo 2.3 Fast is the default Photo → Video model. Hailuo receives duration "6" or "10" and prompt_optimizer: false.
+// Kling v2.6 Pro image-to-video uses start_image_url, duration "5", generate_audio: false, and cfg_scale 0.55.
+// If Kling v2.6 Pro is unavailable, submit falls back to fal-ai/kling-video/v3/pro/image-to-video.
+// Every Kling video model is submitted with generate_audio: false.
+// End Frame Lock is off by default. When enabled, end_image_url: image_url is sent to Kling so the last frame matches the source photo.
 // Video jobs use Fal queue submit + status polling so each Vercel request stays short.
 // Status polling uses Fal's status_url and response_url. If they are missing, the base model queue URL is used.
 // action === "status" always GETs status_url with Authorization: Key FAL_KEY and no body.

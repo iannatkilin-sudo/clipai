@@ -267,9 +267,11 @@ export default function App() {
                 {copy.authOpen}
               </button>
             )}
-            <button className="btn btn-primary start-free" onClick={() => openStudio()}>
-              {copy.startFree}
-            </button>
+            {!userId && (
+              <button className="btn btn-primary start-free" onClick={() => openStudio()}>
+                {copy.startFree}
+              </button>
+            )}
             <button
               className="menu-toggle"
               aria-expanded={menuOpen}
@@ -309,9 +311,11 @@ export default function App() {
                 {copy.authOpen}
               </button>
             )}
-            <button className="btn btn-primary" onClick={() => openStudio()}>
-              {copy.startFree}
-            </button>
+            {!userId && (
+              <button className="btn btn-primary" onClick={() => openStudio()}>
+                {copy.startFree}
+              </button>
+            )}
           </div>
         </div>
       </header>
