@@ -1,37 +1,48 @@
 export type Lang = 'ru' | 'en'
 export type View = 'landing' | 'studio' | 'privacy' | 'terms'
-export type StudioMode = 'short' | 'storyboard' | 't2v' | 'i2v' | 't2i' | 'voice' | 'restore' | 'lipsync' | 'song'
-export type ResultKind = 'image' | 'video' | 'audio' | 'storyboard'
-export type Aspect = '16:9' | '9:16' | '1:1'
-export type Duration = '5s' | '6s' | '8s' | '10s'
 export type Billing = 'pack' | 'subscription'
 export type BillPeriod = 'monthly' | 'yearly'
-export type PlanId = 'mini' | 'creator' | 'studio'
+export type PlanId = 'free' | 'starter' | 'pro'
 export type PayTab = 'card' | 'crypto'
 export type CryptoNet = 'bep20' | 'trc20'
-export type ModelId = 'kling' | 'veo' | 'flux' | 'eleven' | 'kling-pro' | 'live-portrait' | 'hailuo' | 'seedance' | 'kling-v3' | 'veo-fast'
+export type SpeechLang = 'ru' | 'en' | 'auto'
+export type ClipLength = 'auto' | 'short' | 'medium'
+export type CaptionStyle = 'hormozi' | 'minimal' | 'neon' | 'karaoke'
+export type SourceKind = 'file' | 'youtube' | 'drive' | 'direct'
+export type ProcessStep = 'transcribe' | 'moments' | 'focus' | 'captions'
 
-export type GalleryItem = {
-  id: string
-  createdAt: number
-  mode: StudioMode
-  model: ModelId
-  prompt: string
-  aspect: Aspect
-  duration: Duration
-  previewUrl: string
-  resultUrl?: string
-  resultKind?: ResultKind
-  sourceName?: string
-  sourceUrl?: string
-  cost?: number
-  script?: string
-  frames?: { url: string; caption: string }[]
-  seed?: number | null
-  audioUrl?: string
+export type CaptionWord = {
+  text: string
+  start: number
+  end: number
 }
 
-export type StudioDraft = {
-  prompt: string
-  mode?: StudioMode
+export type ClipCaptions = {
+  text: string
+  font: string
+  color: string
+  highlight: string
+  words: CaptionWord[]
+}
+
+export type ViralClip = {
+  id: string
+  title: string
+  start: number
+  end: number
+  score: number
+  reason: string
+  hashtags: string[]
+  captions: ClipCaptions
+  autoFocus: boolean
+}
+
+export type RepurposeJob = {
+  sourceUrl: string
+  sourceName: string
+  sourceKind: SourceKind
+  youtubeId?: string
+  speechLang: SpeechLang
+  clipLength: ClipLength
+  captionStyle: CaptionStyle
 }

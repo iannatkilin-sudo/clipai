@@ -1,6 +1,6 @@
 import { supabase } from './supabase'
 
-export const SIGNUP_CREDITS = 25
+export const SIGNUP_CREDITS = 45
 
 export type Profile = {
   id: string

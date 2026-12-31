@@ -1,4 +1,11 @@
-import type { GalleryItem, Lang } from './types'
+import type { Lang } from './types'
+
+type GalleryItem = {
+  id: string
+  mode: string
+  resultUrl?: string
+  resultKind?: string
+}
 
 function sampleSvg(title: string, mode: string) {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`
