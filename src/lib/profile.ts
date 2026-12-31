@@ -50,6 +50,20 @@ export async function fetchProfile(userId: string, email?: string | null): Promi
   throw profileError(null, 'profiles row was not created')
 }
 
+export async function addProfileMinutes(userId: string, amount: number) {
+  const profile = await fetchProfile(userId)
+  const next = profile.credits + Math.max(0, Math.floor(amount))
+  const { data, error } = await supabase
+    .from('profiles')
+    .update({ credits: next })
+    .eq('id', userId)
+    .select('*')
+    .maybeSingle()
+  if (error) throw profileError(error, 'profiles update failed')
+  if (!data) throw profileError(null, 'profiles row was not updated')
+  return toProfile(userId, profile.email, data as ProfileRow)
+}
+
 export async function spendProfileCredits(userId: string, amount: number, current: number) {
   if (current < amount) throw new Error('insufficient')
   const next = current - amount

@@ -9,11 +9,13 @@ import {
   captionStyleLabel,
   clipLengthLabel,
   formatPrice,
+  formatRub,
+  planMinutes,
   planPrice,
   speechLangLabel,
   t,
 } from './i18n'
-import { fetchProfile, spendProfileCredits } from './lib/profile'
+import { addProfileMinutes, fetchProfile, spendProfileCredits } from './lib/profile'
 import { ensureSession, supabase } from './lib/supabase'
 import { buildClips, formatTimecode, minutesForDuration, parseSourceUrl, rebuildCaptionWords } from './repurpose'
 import { readHashView, readLang, writeHash, writeLang } from './storage'
@@ -61,6 +63,7 @@ export default function App() {
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin')
   const [authHint, setAuthHint] = useState('')
   const [profileError, setProfileError] = useState('')
+  const [payNotice, setPayNotice] = useState('')
   const copy = t(lang)
 
   const openAuth = (mode: 'signin' | 'signup' = 'signin', hint = '') => {
@@ -195,12 +198,12 @@ export default function App() {
                 {copy.langRu}
               </button>
             </div>
+            {(userId || minutes > 0) && <span className="minutes-badge">{copy.minutesBadge(minutes)}</span>}
             {userId ? (
               <>
                 <span className="user-email" title={userEmail}>
                   {userEmail}
                 </span>
-                <span className="minutes-badge">{copy.minutesBadge(minutes)}</span>
                 <button
                   className="btn btn-ghost sign-out"
                   onClick={() => {
@@ -293,7 +296,9 @@ export default function App() {
             onRequireAuth={() => openAuth('signup', copy.authGenerateHint)}
           />
         )}
-        {(view === 'privacy' || view === 'terms') && <Legal lang={lang} kind={view} onBack={() => go('landing')} />}
+        {(view === 'privacy' || view === 'terms' || view === 'refund') && (
+          <Legal lang={lang} kind={view} onBack={() => go('landing')} />
+        )}
       </main>
 
       <footer className="footer">
@@ -308,8 +313,9 @@ export default function App() {
             <button onClick={() => go('studio')}>{copy.navStudio}</button>
           </div>
           <div className="footer-links">
-            <button onClick={() => go('privacy')}>{copy.privacy}</button>
             <button onClick={() => go('terms')}>{copy.terms}</button>
+            <button onClick={() => go('privacy')}>{copy.privacy}</button>
+            <button onClick={() => go('refund')}>{copy.refund}</button>
             <span className="muted">
               {copy.support}: {copy.supportEmail}
             </span>
@@ -319,7 +325,26 @@ export default function App() {
       </footer>
 
       {payPlan && payPlan !== 'free' && (
-        <PayModal lang={lang} planId={payPlan} billing={billing} period={period} onClose={() => setPayPlan(null)} />
+        <PayModal
+          lang={lang}
+          planId={payPlan}
+          billing={billing}
+          period={period}
+          userId={userId}
+          minutes={minutes}
+          onClose={() => setPayPlan(null)}
+          onPaid={(nextMinutes) => {
+            setMinutes(nextMinutes)
+            setPayPlan(null)
+            setPayNotice(copy.paySuccess)
+            window.setTimeout(() => setPayNotice(''), 4000)
+          }}
+        />
+      )}
+      {payNotice && (
+        <div className="alert pay-toast" role="status">
+          {payNotice}
+        </div>
       )}
       {authOpen && (
         <AuthModal
@@ -352,9 +377,10 @@ function LaunchPanel({
   const [link, setLink] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const [over, setOver] = useState(false)
-  const [speechLang, setSpeechLang] = useState<SpeechLang>('auto')
+  const [speechLang, setSpeechLang] = useState<SpeechLang>('ru')
   const [clipLength, setClipLength] = useState<ClipLength>('auto')
   const [captionStyle, setCaptionStyle] = useState<CaptionStyle>('hormozi')
+  const [topic, setTopic] = useState('')
   const [error, setError] = useState('')
   const inputRef = useRef<HTMLInputElement | null>(null)
 
@@ -375,6 +401,7 @@ function LaunchPanel({
         sourceUrl: URL.createObjectURL(file),
         sourceName: file.name,
         sourceKind: 'file',
+        topic: topic.trim() || undefined,
         speechLang,
         clipLength,
         captionStyle,
@@ -386,11 +413,23 @@ function LaunchPanel({
       setError(link.trim() ? copy.invalidSource : copy.needSource)
       return
     }
+    const sourceName =
+      parsed.kind === 'youtube'
+        ? 'YouTube'
+        : parsed.kind === 'vk'
+          ? 'VK Видео'
+          : parsed.kind === 'drive'
+            ? 'Google Drive'
+            : parsed.kind === 'yandex'
+              ? 'Яндекс.Диск'
+              : parsed.url
     onStart({
       sourceUrl: parsed.url,
-      sourceName: parsed.kind === 'youtube' ? 'YouTube' : parsed.kind === 'drive' ? 'Google Drive' : parsed.url,
+      sourceName,
       sourceKind: parsed.kind,
       youtubeId: parsed.kind === 'youtube' ? parsed.youtubeId : undefined,
+      vk: parsed.kind === 'vk' ? parsed.vk : undefined,
+      topic: topic.trim() || undefined,
       speechLang,
       clipLength,
       captionStyle,
@@ -439,12 +478,29 @@ function LaunchPanel({
           <input
             ref={inputRef}
             type="file"
-            accept="video/mp4,video/*"
+            accept="video/mp4,video/quicktime,.mp4,.mov,video/*"
             hidden
             onChange={(event) => takeFile(event.target.files?.[0])}
           />
         </div>
       )}
+      {tab === 'link' && (
+        <div className="platform-row" aria-label={copy.platformsLabel}>
+          <span title="YouTube">YouTube</span>
+          <span title="VK Видео">VK</span>
+          <span title="Google Drive">Drive</span>
+          <span title="Яндекс.Диск">{lang === 'ru' ? 'Яндекс' : 'Yandex'}</span>
+        </div>
+      )}
+      <div className="field topic-field">
+        <label htmlFor="topic">{copy.topicLabel}</label>
+        <input
+          id="topic"
+          value={topic}
+          onChange={(event) => setTopic(event.target.value)}
+          placeholder={copy.topicPlaceholder}
+        />
+      </div>
       <div className="chip-groups">
         <div className="chip-group">
           <span>{copy.chipLang}</span>
@@ -598,9 +654,10 @@ function Landing({
                 {plan.featured && <span className="kicker">{copy.featured}</span>}
                 <h3>{copy[plan.nameKey]}</h3>
                 <p className="price">
-                  {formatPrice(price, lang)}
+                  {plan.id === 'free' ? `${formatPrice(0, lang)} / ${formatRub(0)}` : formatPrice(price, lang)}
                   {unit && <span className="muted price-unit">{unit}</span>}
                 </p>
+                {plan.id !== 'free' && <p className="muted mono">{formatRub(price)}</p>}
                 {plan.id !== 'free' && billing === 'subscription' && period === 'yearly' && (
                   <p className="muted">{copy.billedYearly}</p>
                 )}
@@ -663,12 +720,18 @@ function Studio({
     setClips([])
     setStepIndex(0)
     try {
-      let duration = nextJob.sourceKind === 'youtube' ? 240 : 0
-      if (nextJob.sourceKind !== 'youtube') {
+      let duration = nextJob.sourceKind === 'youtube' || nextJob.sourceKind === 'vk' || nextJob.sourceKind === 'yandex' ? 240 : 0
+      if (nextJob.sourceKind === 'file' || nextJob.sourceKind === 'direct' || nextJob.sourceKind === 'drive') {
         duration = await readVideoDuration(nextJob.sourceUrl)
       }
-      const cost = minutesForDuration(duration || 60)
       const profile = await fetchProfile(userId)
+      if (duration > 20 * 60 && profile.credits <= 45) {
+        setError(copy.freeLimit)
+        setBusy(false)
+        setStepIndex(-1)
+        return
+      }
+      const cost = minutesForDuration(duration || 60)
       if (profile.credits < cost) {
         setError(copy.insufficient(cost))
         setBusy(false)
@@ -694,7 +757,7 @@ function Studio({
 
   useEffect(() => {
     if (!job) return
-    const key = `${job.sourceUrl}:${job.clipLength}:${job.captionStyle}:${job.speechLang}`
+    const key = `${job.sourceUrl}:${job.clipLength}:${job.captionStyle}:${job.speechLang}:${job.topic || ''}`
     if (startedFor.current === key) return
     startedFor.current = key
     void runJob(job)
@@ -756,7 +819,7 @@ function Studio({
             }
             onEdit={() => setEditorId(clip.id)}
             onDownload={async () => {
-              if (!job || job.sourceKind === 'youtube') {
+              if (!job || job.sourceKind === 'youtube' || job.sourceKind === 'vk' || job.sourceKind === 'yandex') {
                 setError(copy.downloadNeedFile)
                 return
               }
@@ -810,6 +873,7 @@ function ClipCard({
   const copy = t(lang)
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const [time, setTime] = useState(clip.start)
+  const [copied, setCopied] = useState(false)
   const activeWord = clip.captions.words.find((word) => time >= word.start && time <= word.end)
 
   useEffect(() => {
@@ -834,6 +898,13 @@ function ClipCard({
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
             allowFullScreen
           />
+        ) : job.sourceKind === 'vk' && job.vk ? (
+          <iframe
+            title={clip.title}
+            src={`https://vk.com/video_ext.php?oid=${job.vk.oid}&id=${job.vk.id}&hd=2`}
+            allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+            allowFullScreen
+          />
         ) : (
           <video
             ref={videoRef}
@@ -850,7 +921,12 @@ function ClipCard({
         )}
         <div
           className={`caption-overlay ${job.captionStyle}`}
-          style={{ color: clip.captions.color, fontFamily: clip.captions.font, ['--highlight' as string]: clip.captions.highlight }}
+          style={{
+            color: clip.captions.color,
+            fontFamily: clip.captions.font,
+            bottom: `${clip.captions.lift}%`,
+            ['--highlight' as string]: clip.captions.highlight,
+          }}
         >
           {clip.captions.words.map((word) => (
             <span
@@ -876,6 +952,17 @@ function ClipCard({
             <span key={tag}>{tag}</span>
           ))}
         </div>
+        <button
+          className="btn btn-ghost"
+          type="button"
+          onClick={() => {
+            void navigator.clipboard.writeText(clip.hashtags.join(' '))
+            setCopied(true)
+            window.setTimeout(() => setCopied(false), 1600)
+          }}
+        >
+          {copied ? copy.copiedTags : copy.copyTags}
+        </button>
       </div>
       <label className="switch-row">
         <span>{copy.autoFocus}</span>
@@ -909,6 +996,7 @@ function SubtitleEditor({
   const [font, setFont] = useState(clip.captions.font)
   const [color, setColor] = useState(clip.captions.color)
   const [highlight, setHighlight] = useState(clip.captions.highlight)
+  const [lift, setLift] = useState(clip.captions.lift)
 
   return (
     <>
@@ -922,9 +1010,9 @@ function SubtitleEditor({
         <div className="field">
           <label htmlFor="caption-font">{copy.editorFont}</label>
           <select id="caption-font" value={font} onChange={(event) => setFont(event.target.value)}>
-            <option value="Plus Jakarta Sans">Plus Jakarta Sans</option>
-            <option value="Inter">Inter</option>
-            <option value="JetBrains Mono">JetBrains Mono</option>
+            <option value="Montserrat">Montserrat ExtraBold</option>
+            <option value="Rubik">Rubik Black</option>
+            <option value="Unbounded">Unbounded</option>
           </select>
         </div>
         <div className="field">
@@ -940,6 +1028,18 @@ function SubtitleEditor({
             onChange={(event) => setHighlight(event.target.value)}
           />
         </div>
+        <div className="field">
+          <label htmlFor="caption-lift">{copy.editorLift}</label>
+          <input
+            id="caption-lift"
+            type="range"
+            min={10}
+            max={36}
+            value={lift}
+            onChange={(event) => setLift(Number(event.target.value))}
+          />
+          <p className="muted">{copy.editorLiftHint}</p>
+        </div>
         <button
           className="btn btn-primary"
           type="button"
@@ -951,6 +1051,7 @@ function SubtitleEditor({
                 font,
                 color,
                 highlight,
+                lift,
               },
             })
           }
@@ -965,27 +1066,52 @@ function SubtitleEditor({
   )
 }
 
+const CHECKOUT_URLS = {
+  ru: '',
+  foreign: '',
+}
+
+const TEST_WALLETS = {
+  trc20: 'TClipAiTestTRC20DemoWallet000000001',
+  bep20: '0xC11A10000000000000000000000000000000BEEF',
+}
+
 function PayModal({
   lang,
   planId,
   billing,
   period,
+  userId,
+  minutes,
   onClose,
+  onPaid,
 }: {
   lang: Lang
   planId: PlanId
   billing: Billing
   period: BillPeriod
+  userId: string | null
+  minutes: number
   onClose: () => void
+  onPaid: (nextMinutes: number) => void
 }) {
   const copy = t(lang)
   const plan = PLANS.find((item) => item.id === planId)!
   const price = planPrice(plan, billing, period)
   const amount = formatPrice(price, lang)
+  const rub = formatRub(price)
+  const usdt = amount.replace('$', '')
   const unit = billing === 'pack' ? copy.once : copy.perMonth
-  const [tab, setTab] = useState<PayTab>('card')
-  const [net, setNet] = useState<CryptoNet>('bep20')
-  const [chosen, setChosen] = useState('')
+  const minutesToAdd = planMinutes(planId)
+  const [tab, setTab] = useState<PayTab>(lang === 'ru' ? 'ru' : 'foreign')
+  const [net, setNet] = useState<CryptoNet>('trc20')
+  const [step, setStep] = useState<'choose' | 'loading' | 'checkout' | 'crypto'>('choose')
+  const [copied, setCopied] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const wallet = TEST_WALLETS[net]
+  const provider = tab === 'ru' ? copy.ruHint : copy.foreignHint
+  const checkoutUrl = tab === 'ru' ? CHECKOUT_URLS.ru : CHECKOUT_URLS.foreign
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -995,85 +1121,146 @@ function PayModal({
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
+  const confirmMethod = () => {
+    setError('')
+    setStep('loading')
+  }
+
+  useEffect(() => {
+    if (step !== 'loading') return
+    const timer = window.setTimeout(() => {
+      setStep(tab === 'crypto' ? 'crypto' : 'checkout')
+    }, 1400)
+    return () => window.clearTimeout(timer)
+  }, [step, tab])
+
+  const creditMinutes = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      if (userId) {
+        const profile = await addProfileMinutes(userId, minutesToAdd)
+        onPaid(profile.credits)
+        return
+      }
+      onPaid(minutes + minutesToAdd)
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : String(caught)
+      console.error(message)
+      setError(copy.payCreditError)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="card modal" onClick={(event) => event.stopPropagation()} role="dialog" aria-modal="true">
-        <h2>{copy.payTitle}</h2>
+        <h2>{step === 'checkout' ? copy.checkoutTitle : copy.payTitle}</h2>
         <p className="muted">
           {copy[plan.nameKey]} · {amount} {unit}
           {billing === 'subscription' ? ` · ${period === 'yearly' ? copy.yearly : copy.monthly}` : ` · ${copy.pack}`}
         </p>
-        <p className="muted">{copy.payLead}</p>
-        <div className="tabs">
-          <button
-            className={tab === 'card' ? 'active' : ''}
-            onClick={() => {
-              setTab('card')
-              setChosen('')
-            }}
-          >
-            {copy.tabCard}
-          </button>
-          <button
-            className={tab === 'crypto' ? 'active' : ''}
-            onClick={() => {
-              setTab('crypto')
-              setChosen('')
-            }}
-          >
-            {copy.tabCrypto}
-          </button>
-        </div>
-        {tab === 'card' ? (
+        {step === 'choose' && (
           <>
-            <strong>{copy.cardHint}</strong>
-            <p className="muted">{copy.cardBody}</p>
-          </>
-        ) : (
-          <>
-            <strong>{copy.cryptoHint}</strong>
-            <p className="muted">{copy.cryptoBody}</p>
-            <p className="crypto-amount">{copy.cryptoAmount(amount.replace('$', ''))}</p>
-            <div className="crypto-nets">
+            <p className="muted">{copy.payLead}</p>
+            <div className="tabs">
               <button
-                className={net === 'bep20' ? 'active' : ''}
-                onClick={() => {
-                  setNet('bep20')
-                  setChosen('')
-                }}
+                className={tab === 'ru' ? 'active' : ''}
+                onClick={() => setTab('ru')}
               >
-                {copy.bep20}
+                {copy.tabRu}
               </button>
               <button
-                className={net === 'trc20' ? 'active' : ''}
-                onClick={() => {
-                  setNet('trc20')
-                  setChosen('')
-                }}
+                className={tab === 'foreign' ? 'active' : ''}
+                onClick={() => setTab('foreign')}
               >
-                {copy.trc20}
+                {copy.tabForeign}
+              </button>
+              <button
+                className={tab === 'crypto' ? 'active' : ''}
+                onClick={() => setTab('crypto')}
+              >
+                {copy.tabCrypto}
               </button>
             </div>
+            {tab === 'ru' ? (
+              <>
+                <strong>{copy.ruHint}</strong>
+                <p className="muted">{copy.ruBody}</p>
+                <p className="crypto-amount">{copy.rubAmount(rub)}</p>
+              </>
+            ) : tab === 'foreign' ? (
+              <>
+                <strong>{copy.foreignHint}</strong>
+                <p className="muted">{copy.foreignBody}</p>
+                <p className="crypto-amount">{amount}</p>
+              </>
+            ) : (
+              <>
+                <strong>{copy.cryptoHint}</strong>
+                <p className="muted">{copy.cryptoBody}</p>
+                <p className="crypto-amount">{copy.cryptoAmount(usdt)}</p>
+                <div className="crypto-nets">
+                  <button className={net === 'bep20' ? 'active' : ''} onClick={() => setNet('bep20')}>
+                    {copy.bep20}
+                  </button>
+                  <button className={net === 'trc20' ? 'active' : ''} onClick={() => setNet('trc20')}>
+                    {copy.trc20}
+                  </button>
+                </div>
+              </>
+            )}
+            <button className="btn btn-primary" type="button" onClick={confirmMethod}>
+              {copy.confirmDemo}
+            </button>
           </>
         )}
-        <button
-          className="btn btn-primary"
-          onClick={() =>
-            setChosen(
-              tab === 'card'
-                ? copy.chosenCard
-                : copy.chosenCrypto(net === 'bep20' ? copy.bep20 : copy.trc20, amount.replace('$', '')),
-            )
-          }
-        >
-          {copy.confirmDemo}
-        </button>
-        {chosen && (
-          <div className="alert chosen-note">
-            <strong>{copy.chosenMethod}:</strong> {chosen}
-            <div>{copy.demoOnly}</div>
+        {step === 'loading' && <p className="muted">{copy.payConnecting}</p>}
+        {step === 'checkout' && (
+          <div className="pay-actions">
+            <p>{copy.checkoutLead(provider)}</p>
+            <p className="muted">{copy.checkoutSlot(provider)}</p>
+            {checkoutUrl ? (
+              <a className="btn btn-primary" href={checkoutUrl} target="_blank" rel="noreferrer">
+                {copy.openCheckout}
+              </a>
+            ) : (
+              <button className="btn btn-ghost" type="button" disabled>
+                {copy.openCheckout}
+              </button>
+            )}
+            <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void creditMinutes()}>
+              {copy.simulatePay}
+            </button>
           </div>
         )}
+        {step === 'crypto' && (
+          <div className="pay-actions">
+            <p className="crypto-amount">{copy.cryptoAmount(usdt)}</p>
+            <div className="wallet-box">
+              <span className="muted">
+                {copy.walletLabel} · {net === 'bep20' ? copy.bep20 : copy.trc20}
+              </span>
+              <code>{wallet}</code>
+            </div>
+            <button
+              className="btn btn-ghost"
+              type="button"
+              onClick={() => {
+                void navigator.clipboard.writeText(wallet)
+                setCopied(true)
+                window.setTimeout(() => setCopied(false), 1600)
+              }}
+            >
+              {copied ? copy.copiedWallet : copy.copyWallet}
+            </button>
+            <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void creditMinutes()}>
+              {copy.paidCheck}
+            </button>
+          </div>
+        )}
+        {error && <div className="alert">{error}</div>}
         <button className="btn btn-ghost" style={{ marginTop: 12 }} onClick={onClose}>
           {copy.close}
         </button>
@@ -1082,10 +1269,10 @@ function PayModal({
   )
 }
 
-function Legal({ lang, kind, onBack }: { lang: Lang; kind: 'privacy' | 'terms'; onBack: () => void }) {
+function Legal({ lang, kind, onBack }: { lang: Lang; kind: 'privacy' | 'terms' | 'refund'; onBack: () => void }) {
   const copy = t(lang)
-  const title = kind === 'privacy' ? copy.privacyTitle : copy.termsTitle
-  const body = kind === 'privacy' ? copy.privacyBody : copy.termsBody
+  const title = kind === 'privacy' ? copy.privacyTitle : kind === 'refund' ? copy.refundTitle : copy.termsTitle
+  const body = kind === 'privacy' ? copy.privacyBody : kind === 'refund' ? copy.refundBody : copy.termsBody
   return (
     <div className="container">
       <article className="card legal-card">

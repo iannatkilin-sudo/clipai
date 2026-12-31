@@ -2,6 +2,8 @@ import type { CaptionStyle, ClipCaptions, ClipLength, Lang, RepurposeJob, Speech
 
 const YOUTUBE_ID = /(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{11})/i
 const DRIVE_ID = /drive\.google\.com\/(?:file\/d\/|open\?id=)([\w-]+)/i
+const VK_ID = /(?:vk\.com|vkvideo\.ru)\/(?:video|clip)(-?\d+)_(\d+)/i
+const YANDEX_HOST = /(?:disk\.yandex\.(?:ru|com)|yadi\.sk)\//i
 
 export function parseSourceUrl(raw: string) {
   const value = raw.trim()
@@ -10,12 +12,19 @@ export function parseSourceUrl(raw: string) {
   if (youtube?.[1]) {
     return { kind: 'youtube' as const, youtubeId: youtube[1], url: `https://www.youtube.com/watch?v=${youtube[1]}` }
   }
+  const vk = value.match(VK_ID)
+  if (vk?.[1] && vk[2]) {
+    return { kind: 'vk' as const, vk: { oid: vk[1], id: vk[2] }, url: value }
+  }
   const drive = value.match(DRIVE_ID)
   if (drive?.[1]) {
     return {
       kind: 'drive' as const,
       url: `https://drive.google.com/uc?export=download&id=${drive[1]}`,
     }
+  }
+  if (YANDEX_HOST.test(value)) {
+    return { kind: 'yandex' as const, url: value }
   }
   try {
     const parsed = new URL(value)
@@ -42,11 +51,11 @@ export function clipDurationFor(length: ClipLength, sourceDuration: number) {
   return Math.min(45, Math.max(18, sourceDuration / 7))
 }
 
-function styleDefaults(style: CaptionStyle): Pick<ClipCaptions, 'font' | 'color' | 'highlight'> {
-  if (style === 'minimal') return { font: 'Inter', color: '#F8FAFC', highlight: '#93C5FD' }
-  if (style === 'neon') return { font: 'Plus Jakarta Sans', color: '#67E8F9', highlight: '#F0ABFC' }
-  if (style === 'karaoke') return { font: 'Plus Jakarta Sans', color: '#E2E8F0', highlight: '#FACC15' }
-  return { font: 'Plus Jakarta Sans', color: '#FFFFFF', highlight: '#FDE047' }
+function styleDefaults(style: CaptionStyle): Pick<ClipCaptions, 'font' | 'color' | 'highlight' | 'lift'> {
+  if (style === 'minimal') return { font: 'Unbounded', color: '#F8FAFC', highlight: '#93C5FD', lift: 22 }
+  if (style === 'neon') return { font: 'Unbounded', color: '#67E8F9', highlight: '#F0ABFC', lift: 20 }
+  if (style === 'karaoke') return { font: 'Rubik', color: '#E2E8F0', highlight: '#FACC15', lift: 18 }
+  return { font: 'Montserrat', color: '#FFFFFF', highlight: '#FDE047', lift: 18 }
 }
 
 function splitWords(text: string, start: number, end: number) {
@@ -59,14 +68,27 @@ function splitWords(text: string, start: number, end: number) {
   })
 }
 
-function clipCopy(index: number, lang: Lang, speechLang: SpeechLang) {
+function withTopic<T extends { title: string; reason: string; tags: string[] }>(copy: T, topic: string, useRu: boolean) {
+  const clean = topic.trim()
+  if (!clean) return copy
+  const token = clean.split(/[,\s]+/).find(Boolean) || clean
+  const tag = `#${token.replace(/^#/, '').slice(0, 24)}`
+  return {
+    ...copy,
+    title: useRu ? `${copy.title}: ${clean}` : `${copy.title}: ${clean}`,
+    reason: useRu ? `Момент по теме «${clean}». ${copy.reason}` : `Moment about “${clean}”. ${copy.reason}`,
+    tags: copy.tags.includes(tag) ? copy.tags : [tag, ...copy.tags],
+  }
+}
+
+function clipCopy(index: number, lang: Lang, speechLang: SpeechLang, topic = '') {
   const useRu = speechLang === 'ru' || (speechLang === 'auto' && lang === 'ru')
   const ru = [
     {
       title: 'Хук, который удерживает с первой секунды',
       reason: 'Сильный вопрос в начале и плотный ритм речи повышают досмотр в Shorts и Reels.',
       line: 'Если вы досмотрите до конца, этот приём изменит то, как вы монтируете ролики.',
-      tags: ['#shorts', '#hook', '#viral'],
+      tags: ['#шортс', '#рилс', '#вкклипы'],
     },
     {
       title: 'Одна мысль — один клип',
@@ -185,7 +207,7 @@ function clipCopy(index: number, lang: Lang, speechLang: SpeechLang) {
       tags: ['#loop', '#retention', '#tiktok'],
     },
   ]
-  return (useRu ? ru : en)[index % 10]
+  return withTopic((useRu ? ru : en)[index % 10], topic, useRu)
 }
 
 export function buildClips(job: RepurposeJob, sourceDuration: number, lang: Lang): ViralClip[] {
@@ -198,7 +220,7 @@ export function buildClips(job: RepurposeJob, sourceDuration: number, lang: Lang
   return Array.from({ length: count }, (_, index) => {
     const start = Math.min(duration - clipLength, index * gap)
     const end = Math.min(duration, start + clipLength)
-    const copy = clipCopy(index, lang, job.speechLang)
+    const copy = clipCopy(index, lang, job.speechLang, job.topic)
     const score = Math.max(84, 97 - index)
     return {
       id: `clip-${index + 1}-${Math.round(start * 10)}`,

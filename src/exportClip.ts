@@ -28,7 +28,7 @@ function drawCaptions(ctx: CanvasRenderingContext2D, clip: ViralClip, time: numb
   const line = active.length > 0 ? clip.captions.words : [{ text: clip.captions.text, start: clip.start, end: clip.end }]
   ctx.textAlign = 'center'
   ctx.font = `800 54px ${clip.captions.font}, sans-serif`
-  const y = height - 280
+  const y = height - Math.round((clip.captions.lift / 100) * height) - 80
   let x = width / 2
   const text = line.map((word) => word.text).join(' ')
   ctx.lineWidth = 10
