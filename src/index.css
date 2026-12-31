@@ -387,6 +387,48 @@ h3,
   text-transform: uppercase;
 }
 
+.aspect-hint {
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+
+.ratio-switch,
+.fill-switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.ratio-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ratio-sep {
+  color: var(--muted);
+}
+
+.ratio-switch button {
+  border: 1px solid var(--line);
+  background: #0f131b;
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 6px 10px;
+}
+
+.ratio-switch button.active {
+  color: var(--ink);
+  border-color: rgba(59, 130, 246, 0.55);
+  background: rgba(59, 130, 246, 0.16);
+}
+
+.field-label {
+  color: var(--muted);
+  font-size: 13px;
+}
+
 .launch-actions {
   display: flex;
   justify-content: flex-end;
@@ -521,6 +563,21 @@ h3,
   border: 1px solid var(--line);
 }
 
+.clip-stage[data-aspect='4:5'] {
+  width: min(100%, 300px);
+  aspect-ratio: 4 / 5;
+}
+
+.clip-stage[data-aspect='1:1'] {
+  width: min(100%, 320px);
+  aspect-ratio: 1 / 1;
+}
+
+.clip-stage[data-aspect='16:9'] {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+}
+
 .clip-stage video,
 .clip-stage iframe {
   width: 100%;
@@ -530,15 +587,42 @@ h3,
   background: #05070b;
 }
 
-.clip-stage.contain video {
+.clip-stage.blur .clip-bg {
+  position: absolute;
+  inset: 0;
+  object-fit: cover;
+  filter: blur(22px) saturate(1.15);
+  transform: scale(1.18);
+}
+
+.clip-stage.blur .clip-fg {
+  position: relative;
+  z-index: 1;
   object-fit: contain;
+  background: transparent;
 }
 
 .clip-stage iframe {
   position: absolute;
   inset: 0;
+  width: 100%;
+  left: 0;
+}
+
+.clip-stage[data-aspect='9:16'] iframe,
+.clip-stage[data-aspect='4:5'] iframe {
   width: 178%;
   left: -39%;
+}
+
+.clip-stage[data-aspect='16:9'] .caption-overlay.hormozi,
+.clip-stage[data-aspect='1:1'] .caption-overlay.hormozi {
+  font-size: 16px;
+}
+
+.clip-stage[data-aspect='16:9'] .caption-overlay.neon,
+.clip-stage[data-aspect='1:1'] .caption-overlay.neon {
+  font-size: 15px;
 }
 
 .platform-row {
@@ -567,6 +651,7 @@ h3,
   left: 12px;
   right: 12px;
   bottom: 18%;
+  z-index: 2;
   text-align: center;
   font-weight: 800;
   line-height: 1.2;

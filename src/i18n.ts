@@ -1,4 +1,4 @@
-import type { BillPeriod, Billing, CaptionStyle, ClipLength, Lang, PlanId, SpeechLang } from './types'
+import type { AspectChoice, AspectRatio, BillPeriod, Billing, CaptionStyle, ClipLength, FillMode, Lang, PlanId, SpeechLang } from './types'
 
 const ru = {
   brand: 'ClipAi.io',
@@ -55,6 +55,17 @@ const ru = {
   chipLang: 'Язык видео',
   chipLength: 'Длительность клипов',
   chipCaptions: 'Стиль субтитров',
+  chipAspect: 'Формат кадрирования',
+  aspectShorts: '9:16 (Shorts / Reels / TikTok)',
+  aspectAuto: 'Авто (ИИ выберет сам)',
+  aspectAutoHint: 'Сам определит: говорящая голова → 9:16, презентация/скринкаст → 16:9',
+  aspectFeed: '4:5 (Лента Instagram)',
+  aspectSquare: '1:1 (Telegram / Посты)',
+  aspectWide: '16:9 (YouTube / Горизонтальный)',
+  ratioSwitch: 'Соотношение сторон',
+  fillMode: 'Заполнение кадра',
+  fillFocus: 'Авто-фокус на спикере',
+  fillBlur: 'Весь кадр + размытый фон',
   speechRu: 'Русский',
   speechEn: 'English',
   speechAuto: 'Авто',
@@ -153,7 +164,7 @@ const ru = {
   whyViral: 'Почему ролик удержит внимание',
   copyTags: 'Копировать хештеги',
   copiedTags: 'Хештеги скопированы',
-  autoFocus: 'Авто-фокус на спикере (9:16)',
+  autoFocus: 'Авто-фокус на спикере',
   editSubtitles: 'Редактировать субтитры',
   download1080: 'Скачать 1080p',
   downloadNeedFile: 'Для экспорта 1080p загрузите исходный MP4 или MOV. Ссылки YouTube, VK и Яндекс.Диска дают предпросмотр клипов.',
@@ -254,6 +265,17 @@ const en: typeof ru = {
   chipLang: 'Video language',
   chipLength: 'Clip length',
   chipCaptions: 'Caption style',
+  chipAspect: 'Framing format',
+  aspectShorts: '9:16 (Shorts / Reels / TikTok)',
+  aspectAuto: 'Auto (AI chooses)',
+  aspectAutoHint: 'Detects the source: talking head → 9:16, presentation/screencast → 16:9',
+  aspectFeed: '4:5 (Instagram feed)',
+  aspectSquare: '1:1 (Telegram / Posts)',
+  aspectWide: '16:9 (YouTube / Landscape)',
+  ratioSwitch: 'Aspect ratio',
+  fillMode: 'Frame fill',
+  fillFocus: 'Speaker auto-focus',
+  fillBlur: 'Full frame + blurred background',
   speechRu: 'Русский',
   speechEn: 'English',
   speechAuto: 'Auto',
@@ -352,7 +374,7 @@ const en: typeof ru = {
   whyViral: 'Why this clip holds attention',
   copyTags: 'Copy hashtags',
   copiedTags: 'Hashtags copied',
-  autoFocus: 'Speaker auto-focus (9:16)',
+  autoFocus: 'Speaker auto-focus',
   editSubtitles: 'Edit Subtitles',
   download1080: 'Download 1080p',
   downloadNeedFile: 'Upload the source MP4 or MOV to export 1080p. YouTube, VK, and Yandex Disk links provide clip preview.',
@@ -407,6 +429,9 @@ export function t(lang: Lang) {
 export const SPEECH_LANGS: SpeechLang[] = ['ru', 'en', 'auto']
 export const CLIP_LENGTHS: ClipLength[] = ['auto', 'short', 'medium']
 export const CAPTION_STYLES: CaptionStyle[] = ['hormozi', 'minimal', 'neon', 'karaoke']
+export const ASPECT_CHOICES: AspectChoice[] = ['9:16', 'auto', '4:5', '1:1', '16:9']
+export const STUDIO_ASPECTS: AspectRatio[] = ['9:16', '4:5', '1:1', '16:9']
+export const FILL_MODES: FillMode[] = ['focus', 'blur']
 
 export const PLANS: {
   id: PlanId
@@ -470,4 +495,17 @@ export function captionStyleLabel(value: CaptionStyle, lang: Lang) {
   if (value === 'neon') return copy.styleNeon
   if (value === 'karaoke') return copy.styleKaraoke
   return copy.styleHormozi
+}
+
+export function aspectChoiceLabel(value: AspectChoice, lang: Lang) {
+  const copy = t(lang)
+  if (value === 'auto') return copy.aspectAuto
+  if (value === '4:5') return copy.aspectFeed
+  if (value === '1:1') return copy.aspectSquare
+  if (value === '16:9') return copy.aspectWide
+  return copy.aspectShorts
+}
+
+export function fillModeLabel(value: FillMode, lang: Lang) {
+  return value === 'blur' ? t(lang).fillBlur : t(lang).fillFocus
 }

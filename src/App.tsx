@@ -1,13 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import { AuthModal } from './AuthModal'
+import { captionLiftFor, resolveAspect } from './aspect'
 import { exportClip1080 } from './exportClip'
 import {
+  ASPECT_CHOICES,
   CAPTION_STYLES,
   CLIP_LENGTHS,
+  FILL_MODES,
   PLANS,
   SPEECH_LANGS,
+  STUDIO_ASPECTS,
+  aspectChoiceLabel,
   captionStyleLabel,
   clipLengthLabel,
+  fillModeLabel,
   formatPrice,
   formatRub,
   planMinutes,
@@ -22,9 +28,12 @@ import { readHashView, readLang, writeHash, writeLang } from './storage'
 import type {
   BillPeriod,
   Billing,
+  AspectChoice,
+  AspectRatio,
   CaptionStyle,
   ClipLength,
   CryptoNet,
+  FillMode,
   Lang,
   PayTab,
   PlanId,
@@ -37,12 +46,17 @@ import type {
 
 const STEPS: ProcessStep[] = ['transcribe', 'moments', 'focus', 'captions']
 
-function readVideoDuration(url: string) {
-  return new Promise<number>((resolve, reject) => {
+function readVideoMeta(url: string) {
+  return new Promise<{ duration: number; width: number; height: number }>((resolve, reject) => {
     const video = document.createElement('video')
     video.preload = 'metadata'
     video.src = url
-    video.onloadedmetadata = () => resolve(Number.isFinite(video.duration) ? video.duration : 0)
+    video.onloadedmetadata = () =>
+      resolve({
+        duration: Number.isFinite(video.duration) ? video.duration : 0,
+        width: video.videoWidth || 0,
+        height: video.videoHeight || 0,
+      })
     video.onerror = () => reject(new Error('video'))
   })
 }
@@ -380,6 +394,7 @@ function LaunchPanel({
   const [speechLang, setSpeechLang] = useState<SpeechLang>('ru')
   const [clipLength, setClipLength] = useState<ClipLength>('auto')
   const [captionStyle, setCaptionStyle] = useState<CaptionStyle>('hormozi')
+  const [aspect, setAspect] = useState<AspectChoice>('9:16')
   const [topic, setTopic] = useState('')
   const [error, setError] = useState('')
   const inputRef = useRef<HTMLInputElement | null>(null)
@@ -405,6 +420,7 @@ function LaunchPanel({
         speechLang,
         clipLength,
         captionStyle,
+        aspect,
       })
       return
     }
@@ -433,6 +449,7 @@ function LaunchPanel({
       speechLang,
       clipLength,
       captionStyle,
+      aspect,
     })
   }
 
@@ -502,6 +519,22 @@ function LaunchPanel({
         />
       </div>
       <div className="chip-groups">
+        <div className="chip-group">
+          <span>{copy.chipAspect}</span>
+          <div className="chip-row">
+            {ASPECT_CHOICES.map((value) => (
+              <button
+                key={value}
+                className={`chip ${aspect === value ? 'active' : ''}`}
+                type="button"
+                onClick={() => setAspect(value)}
+              >
+                {aspectChoiceLabel(value, lang)}
+              </button>
+            ))}
+          </div>
+          {aspect === 'auto' && <p className="muted aspect-hint">{copy.aspectAutoHint}</p>}
+        </div>
         <div className="chip-group">
           <span>{copy.chipLang}</span>
           <div className="chip-row">
@@ -710,9 +743,9 @@ function Studio({
   const progress = stepIndex < 0 ? 0 : Math.round(((stepIndex + 1) / STEPS.length) * 100)
 
   const runJob = async (nextJob: RepurposeJob) => {
-    if (!authReady) return
-    if (!userId) {
-      onRequireAuth()
+    if (!authReady || !userId) {
+      startedFor.current = ''
+      if (authReady && !userId) onRequireAuth()
       return
     }
     setBusy(true)
@@ -721,8 +754,13 @@ function Studio({
     setStepIndex(0)
     try {
       let duration = nextJob.sourceKind === 'youtube' || nextJob.sourceKind === 'vk' || nextJob.sourceKind === 'yandex' ? 240 : 0
+      let width = 0
+      let height = 0
       if (nextJob.sourceKind === 'file' || nextJob.sourceKind === 'direct' || nextJob.sourceKind === 'drive') {
-        duration = await readVideoDuration(nextJob.sourceUrl)
+        const meta = await readVideoMeta(nextJob.sourceUrl)
+        duration = meta.duration
+        width = meta.width
+        height = meta.height
       }
       const profile = await fetchProfile(userId)
       if (duration > 20 * 60 && profile.credits <= 45) {
@@ -742,7 +780,13 @@ function Studio({
         setStepIndex(index)
         await new Promise((resolve) => window.setTimeout(resolve, 700))
       }
-      const nextClips = buildClips(nextJob, duration || 180, lang)
+      const resolved = resolveAspect(nextJob.aspect, {
+        width,
+        height,
+        name: nextJob.sourceName,
+        topic: nextJob.topic,
+      })
+      const nextClips = buildClips(nextJob, duration || 180, lang, resolved)
       setClips(nextClips)
       const spent = await spendProfileCredits(userId, cost, profile.credits)
       setMinutes(spent.credits)
@@ -757,7 +801,7 @@ function Studio({
 
   useEffect(() => {
     if (!job) return
-    const key = `${job.sourceUrl}:${job.clipLength}:${job.captionStyle}:${job.speechLang}:${job.topic || ''}`
+    const key = `${job.sourceUrl}:${job.clipLength}:${job.captionStyle}:${job.speechLang}:${job.aspect}:${job.topic || ''}`
     if (startedFor.current === key) return
     startedFor.current = key
     void runJob(job)
@@ -812,10 +856,8 @@ function Studio({
             job={job!}
             clip={clip}
             exporting={exportingId === clip.id}
-            onToggleFocus={() =>
-              setClips((current) =>
-                current.map((item) => (item.id === clip.id ? { ...item, autoFocus: !item.autoFocus } : item)),
-              )
+            onChange={(next) =>
+              setClips((current) => current.map((item) => (item.id === next.id ? next : item)))
             }
             onEdit={() => setEditorId(clip.id)}
             onDownload={async () => {
@@ -843,6 +885,9 @@ function Studio({
           lang={lang}
           clip={editorClip}
           onClose={() => setEditorId(null)}
+          onLiveChange={(next) => {
+            setClips((current) => current.map((item) => (item.id === next.id ? next : item)))
+          }}
           onSave={(next) => {
             setClips((current) => current.map((item) => (item.id === next.id ? next : item)))
             setEditorId(null)
@@ -853,12 +898,65 @@ function Studio({
   )
 }
 
+function RatioSwitch({
+  lang,
+  value,
+  onChange,
+}: {
+  lang: Lang
+  value: AspectRatio
+  onChange: (value: AspectRatio) => void
+}) {
+  const copy = t(lang)
+  return (
+    <div className="ratio-switch" role="group" aria-label={copy.ratioSwitch}>
+      {STUDIO_ASPECTS.map((item, index) => (
+        <span key={item} className="ratio-item">
+          {index > 0 && <span className="ratio-sep">|</span>}
+          <button className={value === item ? 'active' : ''} type="button" onClick={() => onChange(item)}>
+            {item}
+          </button>
+        </span>
+      ))}
+    </div>
+  )
+}
+
+function FillSwitch({
+  lang,
+  value,
+  onChange,
+}: {
+  lang: Lang
+  value: FillMode
+  onChange: (value: FillMode) => void
+}) {
+  const copy = t(lang)
+  return (
+    <div className="fill-switch" role="group" aria-label={copy.fillMode}>
+      {FILL_MODES.map((item) => (
+        <button key={item} className={`chip ${value === item ? 'active' : ''}`} type="button" onClick={() => onChange(item)}>
+          {fillModeLabel(item, lang)}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function withAspect(clip: ViralClip, aspect: AspectRatio): ViralClip {
+  return {
+    ...clip,
+    aspect,
+    captions: { ...clip.captions, lift: captionLiftFor(aspect) },
+  }
+}
+
 function ClipCard({
   lang,
   job,
   clip,
   exporting,
-  onToggleFocus,
+  onChange,
   onEdit,
   onDownload,
 }: {
@@ -866,15 +964,17 @@ function ClipCard({
   job: RepurposeJob
   clip: ViralClip
   exporting: boolean
-  onToggleFocus: () => void
+  onChange: (clip: ViralClip) => void
   onEdit: () => void
   onDownload: () => void
 }) {
   const copy = t(lang)
   const videoRef = useRef<HTMLVideoElement | null>(null)
+  const bgRef = useRef<HTMLVideoElement | null>(null)
   const [time, setTime] = useState(clip.start)
   const [copied, setCopied] = useState(false)
   const activeWord = clip.captions.words.find((word) => time >= word.start && time <= word.end)
+  const playable = job.sourceKind !== 'youtube' && job.sourceKind !== 'vk'
 
   useEffect(() => {
     const video = videoRef.current
@@ -882,15 +982,28 @@ function ClipCard({
     const onTime = () => {
       if (video.currentTime >= clip.end) video.currentTime = clip.start
       setTime(video.currentTime)
+      if (bgRef.current && Math.abs(bgRef.current.currentTime - video.currentTime) > 0.2) {
+        bgRef.current.currentTime = video.currentTime
+      }
     }
+    const onPlay = () => {
+      void bgRef.current?.play()
+    }
+    const onPause = () => bgRef.current?.pause()
     video.addEventListener('timeupdate', onTime)
-    return () => video.removeEventListener('timeupdate', onTime)
-  }, [clip.end, clip.start])
+    video.addEventListener('play', onPlay)
+    video.addEventListener('pause', onPause)
+    return () => {
+      video.removeEventListener('timeupdate', onTime)
+      video.removeEventListener('play', onPlay)
+      video.removeEventListener('pause', onPause)
+    }
+  }, [clip.end, clip.start, clip.fillMode])
 
   return (
     <article className="card clip-card">
       <span className="score-badge">{copy.virality(clip.score)}</span>
-      <div className={`clip-stage ${clip.autoFocus ? '' : 'contain'}`}>
+      <div className={`clip-stage ${clip.fillMode}`} data-aspect={clip.aspect}>
         {job.sourceKind === 'youtube' && job.youtubeId ? (
           <iframe
             title={clip.title}
@@ -906,18 +1019,24 @@ function ClipCard({
             allowFullScreen
           />
         ) : (
-          <video
-            ref={videoRef}
-            src={job.sourceUrl}
-            muted
-            playsInline
-            controls
-            onPlay={(event) => {
-              if (event.currentTarget.currentTime < clip.start || event.currentTarget.currentTime >= clip.end) {
-                event.currentTarget.currentTime = clip.start
-              }
-            }}
-          />
+          <>
+            {clip.fillMode === 'blur' && (
+              <video ref={bgRef} className="clip-bg" src={job.sourceUrl} muted playsInline aria-hidden="true" />
+            )}
+            <video
+              ref={videoRef}
+              className="clip-fg"
+              src={job.sourceUrl}
+              muted
+              playsInline
+              controls
+              onPlay={(event) => {
+                if (event.currentTarget.currentTime < clip.start || event.currentTarget.currentTime >= clip.end) {
+                  event.currentTarget.currentTime = clip.start
+                }
+              }}
+            />
+          </>
         )}
         <div
           className={`caption-overlay ${job.captionStyle}`}
@@ -939,6 +1058,8 @@ function ClipCard({
           ))}
         </div>
       </div>
+      <RatioSwitch lang={lang} value={clip.aspect} onChange={(aspect) => onChange(withAspect(clip, aspect))} />
+      {playable && <FillSwitch lang={lang} value={clip.fillMode} onChange={(fillMode) => onChange({ ...clip, fillMode })} />}
       <div className="clip-meta">
         <h3>{clip.title}</h3>
         <p className="timecode muted">
@@ -964,10 +1085,6 @@ function ClipCard({
           {copied ? copy.copiedTags : copy.copyTags}
         </button>
       </div>
-      <label className="switch-row">
-        <span>{copy.autoFocus}</span>
-        <input type="checkbox" checked={clip.autoFocus} onChange={onToggleFocus} />
-      </label>
       <div className="clip-actions">
         <button className="btn btn-ghost" type="button" onClick={onEdit}>
           {copy.editSubtitles}
@@ -984,11 +1101,13 @@ function SubtitleEditor({
   lang,
   clip,
   onClose,
+  onLiveChange,
   onSave,
 }: {
   lang: Lang
   clip: ViralClip
   onClose: () => void
+  onLiveChange: (clip: ViralClip) => void
   onSave: (clip: ViralClip) => void
 }) {
   const copy = t(lang)
@@ -1003,6 +1122,22 @@ function SubtitleEditor({
       <div className="editor-backdrop" onClick={onClose} />
       <aside className="editor-panel" role="dialog" aria-modal="true" aria-labelledby="editor-title">
         <h2 id="editor-title">{copy.editorTitle}</h2>
+        <div className="field">
+          <span className="field-label">{copy.ratioSwitch}</span>
+          <RatioSwitch
+            lang={lang}
+            value={clip.aspect}
+            onChange={(aspect) => {
+              const next = withAspect(clip, aspect)
+              setLift(next.captions.lift)
+              onLiveChange(next)
+            }}
+          />
+        </div>
+        <div className="field">
+          <span className="field-label">{copy.fillMode}</span>
+          <FillSwitch lang={lang} value={clip.fillMode} onChange={(fillMode) => onLiveChange({ ...clip, fillMode })} />
+        </div>
         <div className="field">
           <label htmlFor="caption-text">{copy.editorText}</label>
           <textarea id="caption-text" rows={5} value={text} onChange={(event) => setText(event.target.value)} />
@@ -1033,7 +1168,7 @@ function SubtitleEditor({
           <input
             id="caption-lift"
             type="range"
-            min={10}
+            min={6}
             max={36}
             value={lift}
             onChange={(event) => setLift(Number(event.target.value))}

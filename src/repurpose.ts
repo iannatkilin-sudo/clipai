@@ -1,4 +1,5 @@
-import type { CaptionStyle, ClipCaptions, ClipLength, Lang, RepurposeJob, SpeechLang, ViralClip } from './types'
+import { captionLiftFor, defaultFillMode } from './aspect'
+import type { AspectRatio, CaptionStyle, ClipCaptions, ClipLength, Lang, RepurposeJob, SpeechLang, ViralClip } from './types'
 
 const YOUTUBE_ID = /(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{11})/i
 const DRIVE_ID = /drive\.google\.com\/(?:file\/d\/|open\?id=)([\w-]+)/i
@@ -210,12 +211,13 @@ function clipCopy(index: number, lang: Lang, speechLang: SpeechLang, topic = '')
   return withTopic((useRu ? ru : en)[index % 10], topic, useRu)
 }
 
-export function buildClips(job: RepurposeJob, sourceDuration: number, lang: Lang): ViralClip[] {
+export function buildClips(job: RepurposeJob, sourceDuration: number, lang: Lang, aspect: AspectRatio): ViralClip[] {
   const duration = Math.max(12, sourceDuration || 180)
   const clipLength = Math.min(clipDurationFor(job.clipLength, duration), duration)
   const count = Math.min(10, Math.max(1, Math.floor(duration / Math.max(8, clipLength * 0.72))))
   const gap = count === 1 ? 0 : Math.max(0, (duration - clipLength) / (count - 1))
   const defaults = styleDefaults(job.captionStyle)
+  const fillMode = defaultFillMode(job)
 
   return Array.from({ length: count }, (_, index) => {
     const start = Math.min(duration - clipLength, index * gap)
@@ -230,10 +232,12 @@ export function buildClips(job: RepurposeJob, sourceDuration: number, lang: Lang
       score,
       reason: copy.reason,
       hashtags: copy.tags,
-      autoFocus: true,
+      aspect,
+      fillMode,
       captions: {
         text: copy.line,
         ...defaults,
+        lift: captionLiftFor(aspect),
         words: splitWords(copy.line, start, end),
       },
     }

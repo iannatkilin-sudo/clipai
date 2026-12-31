@@ -8,6 +8,9 @@ export type CryptoNet = 'bep20' | 'trc20'
 export type SpeechLang = 'ru' | 'en' | 'auto'
 export type ClipLength = 'auto' | 'short' | 'medium'
 export type CaptionStyle = 'hormozi' | 'minimal' | 'neon' | 'karaoke'
+export type AspectChoice = '9:16' | 'auto' | '4:5' | '1:1' | '16:9'
+export type AspectRatio = '9:16' | '4:5' | '1:1' | '16:9'
+export type FillMode = 'focus' | 'blur'
 export type SourceKind = 'file' | 'youtube' | 'vk' | 'drive' | 'yandex' | 'direct'
 export type ProcessStep = 'transcribe' | 'moments' | 'focus' | 'captions'
 
@@ -35,7 +38,8 @@ export type ViralClip = {
   reason: string
   hashtags: string[]
   captions: ClipCaptions
-  autoFocus: boolean
+  aspect: AspectRatio
+  fillMode: FillMode
 }
 
 export type RepurposeJob = {
@@ -48,4 +52,5 @@ export type RepurposeJob = {
   speechLang: SpeechLang
   clipLength: ClipLength
   captionStyle: CaptionStyle
+  aspect: AspectChoice
 }
