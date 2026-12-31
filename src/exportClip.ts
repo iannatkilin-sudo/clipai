@@ -11,6 +11,7 @@ function drawFrame(
   width: number,
   height: number,
   fillMode: ViralClip['fillMode'],
+  autoZoom = false,
 ) {
   const vw = video.videoWidth || width
   const vh = video.videoHeight || height
@@ -32,7 +33,7 @@ function drawFrame(
     return
   }
 
-  const scale = Math.max(width / vw, height / vh)
+  const scale = Math.max(width / vw, height / vh) * (autoZoom ? 1.08 : 1)
   const dw = vw * scale
   const dh = vh * scale
   ctx.drawImage(video, (width - dw) / 2, (height - dh) / 2, dw, dh)
@@ -46,7 +47,7 @@ function drawCaptions(ctx: CanvasRenderingContext2D, clip: ViralClip, time: numb
   ctx.font = `800 ${size}px ${clip.captions.font}, sans-serif`
   const y = height - Math.round((clip.captions.lift / 100) * height) - Math.round(height * 0.04)
   const x = width / 2
-  const text = line.map((word) => word.text).join(' ')
+  const text = `${line.map((word) => word.text).join(' ')}${clip.captions.autoEmoji && clip.captions.emoji ? ` ${clip.captions.emoji}` : ''}`
   ctx.lineWidth = 10
   ctx.strokeStyle = 'rgba(0,0,0,0.72)'
   ctx.strokeText(text, x, y)
@@ -58,7 +59,11 @@ function drawCaptions(ctx: CanvasRenderingContext2D, clip: ViralClip, time: numb
   }
 }
 
-export async function exportClip1080(sourceUrl: string, clip: ViralClip) {
+export async function exportClip1080(
+  sourceUrl: string,
+  clip: ViralClip,
+  options: { watermark?: boolean; uhd?: boolean } = {},
+) {
   const video = document.createElement('video')
   video.src = sourceUrl
   video.crossOrigin = 'anonymous'
@@ -70,9 +75,10 @@ export async function exportClip1080(sourceUrl: string, clip: ViralClip) {
   })
 
   const size = exportSize(clip.aspect)
+  const scale = options.uhd ? 2 : 1
   const canvas = document.createElement('canvas')
-  canvas.width = size.width
-  canvas.height = size.height
+  canvas.width = size.width * scale
+  canvas.height = size.height * scale
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('Canvas is not available')
 
@@ -96,8 +102,14 @@ export async function exportClip1080(sourceUrl: string, clip: ViralClip) {
 
   await new Promise<void>((resolve) => {
     const tick = () => {
-      drawFrame(ctx, video, canvas.width, canvas.height, clip.fillMode)
+      drawFrame(ctx, video, canvas.width, canvas.height, clip.fillMode, clip.autoZoom)
       drawCaptions(ctx, clip, video.currentTime, canvas.width, canvas.height)
+      if (options.watermark) {
+        ctx.font = `700 ${Math.round(canvas.width * 0.035)}px Montserrat, sans-serif`
+        ctx.fillStyle = 'rgba(248,250,252,0.55)'
+        ctx.textAlign = 'right'
+        ctx.fillText('ClipAi.io', canvas.width - 28, 48)
+      }
       if (video.currentTime >= clip.end || video.ended) {
         video.pause()
         resolve()
@@ -113,7 +125,7 @@ export async function exportClip1080(sourceUrl: string, clip: ViralClip) {
   const href = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = href
-  link.download = `${clip.id}-${clip.aspect.replace(':', 'x')}.${mime.includes('mp4') ? 'mp4' : 'webm'}`
+  link.download = `${clip.id}-${clip.aspect.replace(':', 'x')}${options.uhd ? '-4k' : ''}.${mime.includes('mp4') ? 'mp4' : 'webm'}`
   link.click()
   URL.revokeObjectURL(href)
 }

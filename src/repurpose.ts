@@ -211,19 +211,25 @@ function clipCopy(index: number, lang: Lang, speechLang: SpeechLang, topic = '')
   return withTopic((useRu ? ru : en)[index % 10], topic, useRu)
 }
 
+const EMOJI = ['🔥', '⚡', '💡', '🎯', '✨', '🚀', '👀', '💬', '📌', '🔁']
+const BROLL_RU = ['Крупный план реакции', 'Схема на экране', 'Перебивка продукта', 'Текст-акцент']
+const BROLL_EN = ['Reaction close-up', 'On-screen diagram', 'Product cutaway', 'Text accent']
+
 export function buildClips(job: RepurposeJob, sourceDuration: number, lang: Lang, aspect: AspectRatio): ViralClip[] {
   const duration = Math.max(12, sourceDuration || 180)
   const clipLength = Math.min(clipDurationFor(job.clipLength, duration), duration)
-  const count = Math.min(10, Math.max(1, Math.floor(duration / Math.max(8, clipLength * 0.72))))
+  const count = 10
   const gap = count === 1 ? 0 : Math.max(0, (duration - clipLength) / (count - 1))
   const defaults = styleDefaults(job.captionStyle)
   const fillMode = defaultFillMode(job)
+  const useRu = job.speechLang === 'ru' || (job.speechLang === 'auto' && lang === 'ru')
+  const brollLabels = useRu ? BROLL_RU : BROLL_EN
 
   return Array.from({ length: count }, (_, index) => {
     const start = Math.min(duration - clipLength, index * gap)
     const end = Math.min(duration, start + clipLength)
     const copy = clipCopy(index, lang, job.speechLang, job.topic)
-    const score = Math.max(84, 97 - index)
+    const score = Math.max(84, 98 - index)
     return {
       id: `clip-${index + 1}-${Math.round(start * 10)}`,
       title: copy.title,
@@ -231,17 +237,32 @@ export function buildClips(job: RepurposeJob, sourceDuration: number, lang: Lang
       end,
       score,
       reason: copy.reason,
+      breakdown: {
+        hook: Math.min(99, score + 1),
+        retention: Math.max(80, score - 2),
+        value: Math.max(78, score - 3),
+      },
       hashtags: copy.tags,
       aspect,
       fillMode,
+      autoZoom: true,
+      broll: true,
+      inserts: [
+        { id: `${index}-a`, label: brollLabels[index % brollLabels.length], at: start + (end - start) * 0.35 },
+        { id: `${index}-b`, label: brollLabels[(index + 1) % brollLabels.length], at: start + (end - start) * 0.68 },
+      ],
+      musicId: 'night-loop',
+      musicVolume: 0.12,
       captions: {
         text: copy.line,
         ...defaults,
         lift: captionLiftFor(aspect),
+        autoEmoji: true,
+        emoji: EMOJI[index % EMOJI.length],
         words: splitWords(copy.line, start, end),
       },
     }
-  })
+  }).sort((a, b) => b.score - a.score)
 }
 
 export function applyCaptionStyle(clip: ViralClip, style: CaptionStyle): ViralClip {
@@ -255,13 +276,37 @@ export function applyCaptionStyle(clip: ViralClip, style: CaptionStyle): ViralCl
 }
 
 export function rebuildCaptionWords(clip: ViralClip, text: string): ViralClip {
+  const previous = new Map(clip.captions.words.map((word) => [word.text, word.emphasized]))
   return {
     ...clip,
     captions: {
       ...clip.captions,
       text,
-      words: splitWords(text, clip.start, clip.end),
+      words: splitWords(text, clip.start, clip.end).map((word) => ({
+        ...word,
+        emphasized: previous.get(word.text),
+      })),
     },
+  }
+}
+
+export function retimedClip(clip: ViralClip, start: number, end: number): ViralClip {
+  const nextEnd = Math.max(start + 3, end)
+  return {
+    ...clip,
+    start,
+    end: nextEnd,
+    captions: {
+      ...clip.captions,
+      words: splitWords(clip.captions.text, start, nextEnd).map((word, index) => ({
+        ...word,
+        emphasized: clip.captions.words[index]?.emphasized,
+      })),
+    },
+    inserts: clip.inserts.map((insert) => ({
+      ...insert,
+      at: Math.min(nextEnd, Math.max(start, insert.at)),
+    })),
   }
 }
 

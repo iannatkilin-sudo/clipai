@@ -12,12 +12,15 @@ export type AspectChoice = '9:16' | 'auto' | '4:5' | '1:1' | '16:9'
 export type AspectRatio = '9:16' | '4:5' | '1:1' | '16:9'
 export type FillMode = 'focus' | 'blur'
 export type SourceKind = 'file' | 'youtube' | 'vk' | 'drive' | 'yandex' | 'direct'
-export type ProcessStep = 'transcribe' | 'moments' | 'focus' | 'captions'
+export type ProcessStep = 'load' | 'whisper' | 'hooks' | 'frame' | 'assemble'
+export type StudioPhase = 'idle' | 'analyze' | 'pick' | 'render' | 'ready'
+export type MusicCategory = 'motivation' | 'lofi' | 'drive' | 'soft'
 
 export type CaptionWord = {
   text: string
   start: number
   end: number
+  emphasized?: boolean
 }
 
 export type ClipCaptions = {
@@ -27,6 +30,20 @@ export type ClipCaptions = {
   highlight: string
   lift: number
   words: CaptionWord[]
+  autoEmoji: boolean
+  emoji: string
+}
+
+export type ScoreBreakdown = {
+  hook: number
+  retention: number
+  value: number
+}
+
+export type BrollInsert = {
+  id: string
+  label: string
+  at: number
 }
 
 export type ViralClip = {
@@ -36,10 +53,18 @@ export type ViralClip = {
   end: number
   score: number
   reason: string
+  breakdown: ScoreBreakdown
   hashtags: string[]
   captions: ClipCaptions
   aspect: AspectRatio
   fillMode: FillMode
+  autoZoom: boolean
+  broll: boolean
+  inserts: BrollInsert[]
+  musicId: string | null
+  musicVolume: number
+  locked?: boolean
+  watermark?: boolean
 }
 
 export type RepurposeJob = {
