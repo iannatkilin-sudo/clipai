@@ -39,7 +39,9 @@ const QUEUE_MODELS = new Set([
   'fal-ai/codeformer',
   'fal-ai/live-portrait',
   'fal-ai/minimax/hailuo-2.3-fast/standard/image-to-video',
+  'fal-ai/minimax/hailuo-2.3-fast/standard/text-to-video',
   'fal-ai/minimax/hailuo-2.3/standard/text-to-video',
+  'fal-ai/minimax/hailuo-02-fast/image-to-video',
   'fal-ai/minimax/hailuo-02/standard/image-to-video',
   'fal-ai/minimax/hailuo-02/standard/text-to-video',
   'fal-ai/kling-video/v2.6/pro/image-to-video',
@@ -56,17 +58,15 @@ const QUEUE_MODELS = new Set([
 const IMAGE_MODEL = 'fal-ai/flux/schnell'
 const LIVE_PORTRAIT_MODEL = 'fal-ai/live-portrait'
 const LIVE_PORTRAIT_DRIVER = 'https://storage.googleapis.com/falserverless/model_tests/live-portrait/liveportrait-example.mp4'
+const LIVE_PORTRAIT_FALLBACK_MODEL = 'fal-ai/minimax/hailuo-02-fast/image-to-video'
 const HAILUO_I2V_MODEL = 'fal-ai/minimax/hailuo-2.3-fast/standard/image-to-video'
-const HAILUO_T2V_MODEL = 'fal-ai/minimax/hailuo-2.3/standard/text-to-video'
-const KLING_PRO_I2V_MODELS = ['fal-ai/kling-video/v2.6/pro/image-to-video', 'fal-ai/kling-video/v3/pro/image-to-video']
-const KLING_PRO_T2V_MODELS = ['fal-ai/kling-video/v2.6/pro/text-to-video', 'fal-ai/kling-video/v3/pro/text-to-video']
-const FACE_NEGATIVE_PROMPT =
-  'different person, face swap, altered facial features, morphing, distorted jaw, deformed jawline, crooked teeth, missing teeth, unnatural teeth, mutated mouth, distorted eyes, deformed face, warped facial geometry, blurry face, deformed hands'
+const HAILUO_T2V_MODEL = 'fal-ai/minimax/hailuo-2.3-fast/standard/text-to-video'
+const HAILUO_T2V_FALLBACK_MODEL = 'fal-ai/minimax/hailuo-2.3/standard/text-to-video'
+const KLING_PRO_I2V_MODEL = 'fal-ai/kling-video/v2.6/pro/image-to-video'
+const KLING_PRO_T2V_MODEL = 'fal-ai/kling-video/v2.6/pro/text-to-video'
 const FACE_LOCK_PROMPT =
   'Do not alter facial geometry, jawline, teeth, eyes, nose, or identity. Preserve the exact face from the source photo.'
 const END_FRAME_PROMPT = 'smoothly returning to the exact initial pose and appearance at the end'
-const SILENT_VIDEO = { generate_audio: false }
-const KLING_CFG = { cfg_scale: 0.55 }
 
 function json(status: number, body: Record<string, unknown>) {
   return new Response(JSON.stringify(body), {
@@ -168,16 +168,24 @@ async function submitHailuo(model: string, input: Record<string, unknown>, secon
   return falSubmit(model, { ...input, duration: hailuoDuration(seconds), prompt_optimizer: false })
 }
 
-async function submitKling(models: string[], input: Record<string, unknown>) {
-  let lastError = 'Fal submit failed'
-  for (const falModel of models) {
-    try {
-      return await falSubmit(falModel, input)
-    } catch (caught) {
-      lastError = caught instanceof Error ? caught.message : String(caught)
-    }
+function falSubmitStatus(caught: unknown) {
+  if (caught && typeof caught === 'object' && 'status' in caught) return Number((caught as { status?: number }).status) || 0
+  return 0
+}
+
+function isFalEndpointUnavailable(caught: unknown) {
+  const status = falSubmitStatus(caught)
+  const message = caught instanceof Error ? caught.message : String(caught)
+  return status === 404 || status === 422 || /deprecated|no longer available|not found/i.test(message)
+}
+
+async function submitHailuoTextToVideo(prompt: string, seconds: number) {
+  try {
+    return await submitHailuo(HAILUO_T2V_MODEL, { prompt }, seconds)
+  } catch (caught) {
+    if (!isFalEndpointUnavailable(caught)) throw caught
+    return submitHailuo(HAILUO_T2V_FALLBACK_MODEL, { prompt }, seconds)
   }
-  throw new Error(lastError)
 }
 
 async function submitVideoJob(
@@ -200,24 +208,33 @@ async function submitVideoJob(
     const imageUrlValue = image.startsWith('http') ? image : await resolveFalImageUrl(image)
     const selected = videoModel(model, true)
     if (selected === 'live-portrait') {
-      return falSubmit(LIVE_PORTRAIT_MODEL, {
-        image_url: imageUrlValue,
-        video_url: LIVE_PORTRAIT_DRIVER,
-        flag_pasteback: true,
-        flag_stitching: true,
-        flag_relative: true,
-        flag_do_crop: true,
-        ...SILENT_VIDEO,
-      })
+      try {
+        return await falSubmit(LIVE_PORTRAIT_MODEL, {
+          image_url: imageUrlValue,
+          video_url: LIVE_PORTRAIT_DRIVER,
+          flag_pasteback: true,
+          flag_stitching: true,
+          flag_relative: true,
+          flag_do_crop: true,
+        })
+      } catch (caught) {
+        if (!isFalEndpointUnavailable(caught)) throw caught
+        return submitHailuo(
+          LIVE_PORTRAIT_FALLBACK_MODEL,
+          {
+            prompt: motionPrompt,
+            image_url: imageUrlValue,
+          },
+          6,
+        )
+      }
     }
     if (selected === 'kling-pro') {
-      return submitKling(KLING_PRO_I2V_MODELS, {
+      return falSubmit(KLING_PRO_I2V_MODEL, {
         prompt: motionPrompt,
         start_image_url: imageUrlValue,
         duration: '5',
-        negative_prompt: FACE_NEGATIVE_PROMPT,
-        ...KLING_CFG,
-        ...SILENT_VIDEO,
+        generate_audio: false,
         ...(endFrameLock ? { end_image_url: imageUrlValue } : {}),
       })
     }
@@ -234,17 +251,15 @@ async function submitVideoJob(
   const selected = videoModel(model)
   const textPrompt = lockedPrompt(prompt, faceLock)
   if (selected === 'kling-pro') {
-    return submitKling(KLING_PRO_T2V_MODELS, {
+    return falSubmit(KLING_PRO_T2V_MODEL, {
       prompt: textPrompt,
       duration: '5',
       aspect_ratio: aspect === 'auto' ? '16:9' : aspect,
-      negative_prompt: FACE_NEGATIVE_PROMPT,
-      ...KLING_CFG,
-      ...SILENT_VIDEO,
+      generate_audio: false,
     })
   }
 
-  return submitHailuo(HAILUO_T2V_MODEL, { prompt: textPrompt }, seconds)
+  return submitHailuoTextToVideo(textPrompt, seconds)
 }
 
 function queuePayload(

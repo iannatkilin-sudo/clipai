@@ -103,7 +103,11 @@ export async function falSubmit(model: string, input: Record<string, unknown>) {
   })
   const submitted = (await readJson(submit)) as QueueSubmit
   if (!submit.ok || !submitted.request_id) {
-    throw new Error(errorMessage(submitted as Record<string, unknown>, `Fal submit failed for ${model}`))
+    const error = new Error(errorMessage(submitted as Record<string, unknown>, `Fal submit failed for ${model}`)) as Error & {
+      status?: number
+    }
+    error.status = submit.status
+    throw error
   }
   const fallback = fallbackQueueUrls(model, submitted.request_id)
   return {
