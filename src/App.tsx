@@ -773,9 +773,9 @@ function Landing({
             <span>{copy.compareLangThem}</span>
           </div>
           <div className="compare-row" role="row">
-            <span>{copy.compareUnique}</span>
-            <span>{copy.compareUniqueUs}</span>
-            <span>{copy.compareUniqueThem}</span>
+            <span>{copy.compareTransparency}</span>
+            <span>{copy.compareTransparencyUs}</span>
+            <span>{copy.compareTransparencyThem}</span>
           </div>
           <div className="compare-row" role="row">
             <span>{copy.comparePrice}</span>
@@ -783,6 +783,7 @@ function Landing({
             <span>{copy.comparePriceThem}</span>
           </div>
         </div>
+        <p className="compare-note">{copy.compareNote}</p>
       </section>
 
       <section className="section" id="pricing">
