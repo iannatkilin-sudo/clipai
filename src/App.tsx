@@ -18,7 +18,7 @@ import {
 } from './i18n'
 import { addProfileMinutes, fetchProfile } from './lib/profile'
 import { ensureSession, supabase } from './lib/supabase'
-import { parseSourceUrl } from './repurpose'
+import { minutesForDuration, parseSourceUrl } from './repurpose'
 import { Studio, type RenderNotice } from './Studio'
 import { readHashView, readLang, writeHash, writeLang } from './storage'
 import type {
@@ -292,6 +292,8 @@ export default function App() {
             setBilling={setBilling}
             period={period}
             setPeriod={setPeriod}
+            minutes={minutes}
+            userId={userId}
             onStart={startJob}
             onPay={setPayPlan}
             onFree={() => openAuth('signup')}
@@ -387,11 +389,24 @@ export default function App() {
   )
 }
 
+function readSourceDuration(url: string) {
+  return new Promise<number>((resolve) => {
+    const video = document.createElement('video')
+    video.preload = 'metadata'
+    video.src = url
+    video.onloadedmetadata = () => resolve(Number.isFinite(video.duration) ? video.duration : 0)
+    video.onerror = () => resolve(0)
+  })
+}
+
 function LaunchPanel({
   lang,
+  minutes,
   onStart,
 }: {
   lang: Lang
+  minutes: number
+  userId: string | null
   onStart: (job: RepurposeJob) => void
 }) {
   const copy = t(lang)
@@ -405,13 +420,46 @@ function LaunchPanel({
   const [aspect, setAspect] = useState<AspectChoice>('9:16')
   const [topic, setTopic] = useState('')
   const [error, setError] = useState('')
+  const [sourceSeconds, setSourceSeconds] = useState(0)
+  const [longOpen, setLongOpen] = useState(false)
+  const [pendingJob, setPendingJob] = useState<RepurposeJob | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
+  const available = minutes
+  const needMinutes = sourceSeconds > 0 ? minutesForDuration(sourceSeconds) : 0
 
   const takeFile = (next?: File) => {
     if (!next) return
     setFile(next)
     setTab('upload')
     setError('')
+    const url = URL.createObjectURL(next)
+    void readSourceDuration(url).then((duration) => {
+      setSourceSeconds(duration)
+      URL.revokeObjectURL(url)
+    })
+  }
+
+  useEffect(() => {
+    if (tab !== 'link') return
+    const parsed = parseSourceUrl(link)
+    if (!parsed) {
+      setSourceSeconds(0)
+      return
+    }
+    if (parsed.kind === 'direct' || parsed.kind === 'drive') {
+      void readSourceDuration(parsed.url).then(setSourceSeconds)
+      return
+    }
+    setSourceSeconds(parsed.kind === 'youtube' || parsed.kind === 'vk' || parsed.kind === 'yandex' ? 240 : 0)
+  }, [link, tab])
+
+  const startJob = (job: RepurposeJob, duration: number) => {
+    if (duration > 90 * 60) {
+      setPendingJob(job)
+      setLongOpen(true)
+      return
+    }
+    onStart(job)
   }
 
   const submit = () => {
@@ -420,16 +468,19 @@ function LaunchPanel({
         setError(copy.needSource)
         return
       }
-      onStart({
-        sourceUrl: URL.createObjectURL(file),
-        sourceName: file.name,
-        sourceKind: 'file',
-        topic: topic.trim() || undefined,
-        speechLang,
-        clipLength,
-        captionStyle,
-        aspect,
-      })
+      startJob(
+        {
+          sourceUrl: URL.createObjectURL(file),
+          sourceName: file.name,
+          sourceKind: 'file',
+          topic: topic.trim() || undefined,
+          speechLang,
+          clipLength,
+          captionStyle,
+          aspect,
+        },
+        sourceSeconds,
+      )
       return
     }
     const parsed = parseSourceUrl(link)
@@ -447,18 +498,21 @@ function LaunchPanel({
             : parsed.kind === 'yandex'
               ? 'Яндекс.Диск'
               : parsed.url
-    onStart({
-      sourceUrl: parsed.url,
-      sourceName,
-      sourceKind: parsed.kind,
-      youtubeId: parsed.kind === 'youtube' ? parsed.youtubeId : undefined,
-      vk: parsed.kind === 'vk' ? parsed.vk : undefined,
-      topic: topic.trim() || undefined,
-      speechLang,
-      clipLength,
-      captionStyle,
-      aspect,
-    })
+    startJob(
+      {
+        sourceUrl: parsed.url,
+        sourceName,
+        sourceKind: parsed.kind,
+        youtubeId: parsed.kind === 'youtube' ? parsed.youtubeId : undefined,
+        vk: parsed.kind === 'vk' ? parsed.vk : undefined,
+        topic: topic.trim() || undefined,
+        speechLang,
+        clipLength,
+        captionStyle,
+        aspect,
+      },
+      sourceSeconds,
+    )
   }
 
   return (
@@ -575,15 +629,16 @@ function LaunchPanel({
         </div>
         <div className="chip-group">
           <span>{copy.chipCaptions}</span>
-          <div className="chip-row">
+          <div className="style-previews">
             {CAPTION_STYLES.map((value) => (
               <button
                 key={value}
-                className={`chip ${captionStyle === value ? 'active' : ''}`}
+                className={`style-preview ${value} ${captionStyle === value ? 'active' : ''}`}
                 type="button"
                 onClick={() => setCaptionStyle(value)}
               >
-                {captionStyleLabel(value, lang)}
+                <span className={`caption-sample ${value}`}>{copy.stylePreview}</span>
+                <strong>{captionStyleLabel(value, lang)}</strong>
               </button>
             ))}
           </div>
@@ -594,7 +649,29 @@ function LaunchPanel({
         <button className="btn btn-primary" type="button" onClick={submit}>
           {copy.getClips}
         </button>
+        {needMinutes > 0 && <p className="muted render-cost">{copy.renderCost(needMinutes, available)}</p>}
       </div>
+      {longOpen && pendingJob && (
+        <div className="modal-backdrop" onClick={() => setLongOpen(false)}>
+          <div className="card modal" onClick={(event) => event.stopPropagation()} role="dialog" aria-modal="true">
+            <h2>{copy.longTitle}</h2>
+            <p className="muted">{copy.longBody}</p>
+            <button
+              className="btn btn-primary"
+              type="button"
+              onClick={() => {
+                setLongOpen(false)
+                onStart({ ...pendingJob, segmentLimit: 60 * 60 })
+              }}
+            >
+              {copy.longSplit}
+            </button>
+            <button className="btn btn-ghost" type="button" onClick={() => setLongOpen(false)}>
+              {copy.close}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
@@ -605,6 +682,8 @@ function Landing({
   setBilling,
   period,
   setPeriod,
+  minutes,
+  userId,
   onStart,
   onPay,
   onFree,
@@ -614,6 +693,8 @@ function Landing({
   setBilling: (value: Billing) => void
   period: BillPeriod
   setPeriod: (value: BillPeriod) => void
+  minutes: number
+  userId: string | null
   onStart: (job: RepurposeJob) => void
   onPay: (plan: PlanId) => void
   onFree: () => void
@@ -626,7 +707,8 @@ function Landing({
         <span className="kicker">{copy.heroKicker}</span>
         <h1 className="hero-title">{copy.heroTitle}</h1>
         <p className="lead">{copy.heroSubtitle}</p>
-        <LaunchPanel lang={lang} onStart={onStart} />
+        <h2 className="studio-form-title">{copy.studioTitle}</h2>
+        <LaunchPanel lang={lang} minutes={minutes} userId={userId} onStart={onStart} />
       </section>
 
       <section className="section" id="features">
@@ -662,6 +744,37 @@ function Landing({
               <h3>{label}</h3>
             </article>
           ))}
+        </div>
+      </section>
+
+      <section className="section" id="compare">
+        <h2>{copy.compareTitle}</h2>
+        <div className="card compare-table" role="table">
+          <div className="compare-row head" role="row">
+            <span>{copy.compareFeature}</span>
+            <span>{copy.compareUs}</span>
+            <span>{copy.compareThem}</span>
+          </div>
+          <div className="compare-row" role="row">
+            <span>{copy.comparePay}</span>
+            <span>{copy.comparePayUs}</span>
+            <span>{copy.comparePayThem}</span>
+          </div>
+          <div className="compare-row" role="row">
+            <span>{copy.compareLang}</span>
+            <span>{copy.compareLangUs}</span>
+            <span>{copy.compareLangThem}</span>
+          </div>
+          <div className="compare-row" role="row">
+            <span>{copy.compareUnique}</span>
+            <span>{copy.compareUniqueUs}</span>
+            <span>{copy.compareUniqueThem}</span>
+          </div>
+          <div className="compare-row" role="row">
+            <span>{copy.comparePrice}</span>
+            <span>{copy.comparePriceUs}</span>
+            <span>{copy.comparePriceThem}</span>
+          </div>
         </div>
       </section>
 
@@ -722,6 +835,7 @@ function Landing({
 const CHECKOUT_URLS = {
   ru: '',
   foreign: '',
+  stars: '',
 }
 
 const TEST_WALLETS = {
@@ -763,8 +877,8 @@ function PayModal({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const wallet = TEST_WALLETS[net]
-  const provider = tab === 'ru' ? copy.ruHint : copy.foreignHint
-  const checkoutUrl = tab === 'ru' ? CHECKOUT_URLS.ru : CHECKOUT_URLS.foreign
+  const provider = tab === 'ru' ? copy.ruHint : tab === 'stars' ? copy.starsHint : copy.foreignHint
+  const checkoutUrl = tab === 'ru' ? CHECKOUT_URLS.ru : tab === 'stars' ? CHECKOUT_URLS.stars : CHECKOUT_URLS.foreign
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -836,6 +950,12 @@ function PayModal({
               >
                 {copy.tabCrypto}
               </button>
+              <button
+                className={tab === 'stars' ? 'active' : ''}
+                onClick={() => setTab('stars')}
+              >
+                {copy.tabStars}
+              </button>
             </div>
             {tab === 'ru' ? (
               <>
@@ -848,6 +968,12 @@ function PayModal({
                 <strong>{copy.foreignHint}</strong>
                 <p className="muted">{copy.foreignBody}</p>
                 <p className="crypto-amount">{amount}</p>
+              </>
+            ) : tab === 'stars' ? (
+              <>
+                <strong>{copy.starsHint}</strong>
+                <p className="muted">{copy.starsBody}</p>
+                <p className="crypto-amount">{copy.starsAmount(amount)}</p>
               </>
             ) : (
               <>

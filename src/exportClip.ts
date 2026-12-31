@@ -39,6 +39,10 @@ function drawFrame(
   ctx.drawImage(video, (width - dw) / 2, (height - dh) / 2, dw, dh)
 }
 
+function drawUnique(ctx: CanvasRenderingContext2D, uniquify: boolean) {
+  ctx.filter = uniquify ? 'saturate(1.08) contrast(1.04)' : 'none'
+}
+
 function drawCaptions(ctx: CanvasRenderingContext2D, clip: ViralClip, time: number, width: number, height: number) {
   const active = clip.captions.words.filter((word) => time >= word.start && time <= word.end)
   const line = active.length > 0 ? clip.captions.words : [{ text: clip.captions.text, start: clip.start, end: clip.end }]
@@ -102,8 +106,16 @@ export async function exportClip1080(
 
   await new Promise<void>((resolve) => {
     const tick = () => {
+      drawUnique(ctx, clip.uniquify)
       drawFrame(ctx, video, canvas.width, canvas.height, clip.fillMode, clip.autoZoom)
+      ctx.filter = 'none'
       drawCaptions(ctx, clip, video.currentTime, canvas.width, canvas.height)
+      if (clip.hookTitle && video.currentTime <= clip.start + 3) {
+        ctx.font = `800 ${Math.round(canvas.width * 0.045)}px ${clip.captions.font}, sans-serif`
+        ctx.textAlign = 'center'
+        ctx.fillStyle = '#F8FAFC'
+        ctx.fillText(clip.hookText, canvas.width / 2, Math.round(canvas.height * 0.16))
+      }
       if (options.watermark) {
         ctx.font = `700 ${Math.round(canvas.width * 0.035)}px Montserrat, sans-serif`
         ctx.fillStyle = 'rgba(248,250,252,0.55)'

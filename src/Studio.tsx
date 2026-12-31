@@ -9,7 +9,7 @@ import {
 } from './i18n'
 import { fetchProfile, spendProfileCredits } from './lib/profile'
 import { MUSIC_CATEGORIES, MUSIC_TRACKS, playMusicPreview, setMusicPreviewVolume, stopMusicPreview } from './music'
-import { buildClips, formatTimecode, minutesForDuration, rebuildCaptionWords, retimedClip } from './repurpose'
+import { clipsForJob, formatTimecode, markDuplicates, minutesForDuration, rebuildCaptionWords, retimedClip } from './repurpose'
 import type {
   AspectRatio,
   FillMode,
@@ -69,7 +69,6 @@ export function Studio({
   userId,
   authReady,
   plan,
-  onRequireAuth,
   onNeedPro,
   onUnlock,
   onRenderNotice,
@@ -87,7 +86,12 @@ export function Studio({
   onNeedPro: () => void
   onUnlock: () => void
   onRenderNotice: (notice: RenderNotice) => void
-  LaunchPanel: (props: { lang: Lang; onStart: (job: RepurposeJob) => void }) => ReactNode
+  LaunchPanel: (props: {
+    lang: Lang
+    minutes: number
+    userId: string | null
+    onStart: (job: RepurposeJob) => void
+  }) => ReactNode
 }) {
   const copy = t(lang)
   const guest = !userId
@@ -103,6 +107,7 @@ export function Studio({
   const [error, setError] = useState('')
   const [editorId, setEditorId] = useState<string | null>(null)
   const [exportingId, setExportingId] = useState<string | null>(null)
+  const [longOpen, setLongOpen] = useState(false)
   const startedFor = useRef('')
   const editorClip = clips.find((clip) => clip.id === editorId) ?? null
   const lockedCount = moments.filter((clip) => clip.locked).length
@@ -155,13 +160,10 @@ export function Studio({
         width = meta.width
         height = meta.height
       }
-      if (userId) {
-        const profile = await fetchProfile(userId)
-        if ((nextDuration || 0) > 20 * 60 && profile.credits <= 45) {
-          setError(copy.freeLimit)
-          setPhase('idle')
-          return
-        }
+      if ((nextDuration || 0) > 90 * 60 && !nextJob.segmentLimit) {
+        setLongOpen(true)
+        setPhase('idle')
+        return
       }
       await runSteps(ANALYZE_STEPS, 6)
       const resolved = resolveAspect(nextJob.aspect, {
@@ -170,12 +172,12 @@ export function Studio({
         name: nextJob.sourceName,
         topic: nextJob.topic,
       })
-      const found = buildClips(nextJob, nextDuration || 180, lang, resolved).map((clip, index) => ({
+      const found = clipsForJob(nextJob, nextDuration || 180, lang, resolved).map((clip, index) => ({
         ...clip,
         locked: guest && index >= 3,
         watermark: guest,
       }))
-      setDuration(Math.max(12, nextDuration || 180))
+      setDuration(nextDuration > 0 ? nextDuration : 180)
       setMoments(found)
       setSelected(found.filter((clip) => !clip.locked).slice(0, guest ? 3 : found.length).map((clip) => clip.id))
       setPhase('pick')
@@ -225,7 +227,7 @@ export function Studio({
 
   useEffect(() => {
     if (!job || !authReady) return
-    const key = `${job.sourceUrl}:${job.clipLength}:${job.captionStyle}:${job.speechLang}:${job.aspect}:${job.topic || ''}:${userId || 'guest'}`
+    const key = `${job.sourceUrl}:${job.clipLength}:${job.captionStyle}:${job.speechLang}:${job.aspect}:${job.segmentLimit || 0}:${job.topic || ''}:${userId || 'guest'}`
     if (startedFor.current === key) return
     startedFor.current = key
     void analyze(job)
@@ -243,8 +245,8 @@ export function Studio({
   }, [pct, phase])
 
   const updateClip = (next: ViralClip) => {
-    setClips((current) => current.map((item) => (item.id === next.id ? next : item)))
-    setMoments((current) => current.map((item) => (item.id === next.id ? next : item)))
+    setClips((current) => markDuplicates(current.map((item) => (item.id === next.id ? next : item))))
+    setMoments((current) => markDuplicates(current.map((item) => (item.id === next.id ? next : item))))
   }
 
   const steps = phase === 'analyze' ? ANALYZE_STEPS : RENDER_STEPS
@@ -254,8 +256,30 @@ export function Studio({
     <div className="container studio-layout">
       <h1>{copy.studioTitle}</h1>
       <p className="muted">{copy.studioLead}</p>
-      {userId && <p className="minutes-badge">{copy.minutesBadge(minutes)}</p>}
-      {!job && <LaunchPanel lang={lang} onStart={setJob} />}
+      <p className="minutes-badge">{copy.minutesBadge(minutes)}</p>
+      {!job && <LaunchPanel lang={lang} minutes={minutes} userId={userId} onStart={setJob} />}
+      {longOpen && job && (
+        <div className="modal-backdrop" onClick={() => setLongOpen(false)}>
+          <div className="card modal" onClick={(event) => event.stopPropagation()} role="dialog" aria-modal="true">
+            <h2>{copy.longTitle}</h2>
+            <p className="muted">{copy.longBody}</p>
+            <button
+              className="btn btn-primary"
+              type="button"
+              onClick={() => {
+                setLongOpen(false)
+                startedFor.current = ''
+                setJob({ ...job, segmentLimit: 60 * 60 })
+              }}
+            >
+              {copy.longSplit}
+            </button>
+            <button className="btn btn-ghost" type="button" onClick={() => setLongOpen(false)}>
+              {copy.close}
+            </button>
+          </div>
+        </div>
+      )}
       {job && (
         <p className="muted">
           {copy.sourceLabel}: {job.sourceName}
@@ -299,8 +323,10 @@ export function Studio({
           <p className="muted">{copy.pickLead}</p>
           {guest && <div className="alert">{copy.guestLocked(lockedCount)}</div>}
           <div className="moment-list">
-            {moments.map((clip) => (
-              <article className={`moment-row ${clip.locked ? 'locked' : ''}`} key={clip.id}>
+            {[...moments]
+              .sort((a, b) => Number(Boolean(a.duplicate)) - Number(Boolean(b.duplicate)) || b.score - a.score)
+              .map((clip) => (
+              <article className={`moment-row ${clip.locked ? 'locked' : ''} ${clip.duplicate ? 'duplicate' : ''}`} key={clip.id}>
                 <label className="moment-check">
                   <input
                     type="checkbox"
@@ -314,6 +340,7 @@ export function Studio({
                   />
                   <span>
                     <strong>{clip.title}</strong>
+                    {clip.duplicate && <em className="dup-badge">{copy.duplicateBadge}</em>}
                     <em className={`score-badge score-${clip.score >= 95 ? 'high' : clip.score >= 90 ? 'mid' : 'low'}`}>
                       {clip.score}/100
                     </em>
@@ -367,7 +394,9 @@ export function Studio({
         <>
           {guest && <div className="alert">{copy.guestLocked(lockedCount)}</div>}
           <div className="clip-grid">
-            {[...clips].sort((a, b) => b.score - a.score).map((clip) => (
+            {[...clips]
+              .sort((a, b) => Number(Boolean(a.duplicate)) - Number(Boolean(b.duplicate)) || b.score - a.score)
+              .map((clip) => (
               <ClipCard
                 key={clip.id}
                 lang={lang}
@@ -379,7 +408,7 @@ export function Studio({
                 onEdit={() => setEditorId(clip.id)}
                 onUnlock={onUnlock}
                 onNeedPro={onNeedPro}
-                onDownload={async (uhd) => {
+                onDownload={async (uhd, watermark) => {
                   if (!job || job.sourceKind === 'youtube' || job.sourceKind === 'vk' || job.sourceKind === 'yandex') {
                     setError(copy.downloadNeedFile)
                     return
@@ -391,7 +420,10 @@ export function Studio({
                   setExportingId(clip.id)
                   setError('')
                   try {
-                    await exportClip1080(job.sourceUrl, clip, { watermark: Boolean(clip.watermark), uhd })
+                    await exportClip1080(job.sourceUrl, clip, {
+                      watermark: watermark ?? Boolean(clip.watermark),
+                      uhd,
+                    })
                   } catch (caught) {
                     const message = caught instanceof Error ? caught.message : String(caught)
                     console.error(message)
@@ -485,6 +517,31 @@ function FillSwitch({
   )
 }
 
+function captionPhrases(words: ViralClip['captions']['words']) {
+  const size = 6
+  const phrases: Array<{
+    from: number
+    to: number
+    start: number
+    end: number
+    text: string
+    words: ViralClip['captions']['words']
+  }> = []
+  for (let index = 0; index < words.length; index += size) {
+    const slice = words.slice(index, index + size)
+    if (slice.length === 0) continue
+    phrases.push({
+      from: index,
+      to: index + slice.length,
+      start: slice[0].start,
+      end: slice[slice.length - 1].end,
+      text: slice.map((word) => word.text).join(' '),
+      words: slice,
+    })
+  }
+  return phrases
+}
+
 function withAspect(clip: ViralClip, aspect: AspectRatio): ViralClip {
   return {
     ...clip,
@@ -514,7 +571,7 @@ function ClipCard({
   onEdit: () => void
   onUnlock: () => void
   onNeedPro: () => void
-  onDownload: (uhd: boolean) => void
+  onDownload: (uhd: boolean, watermark?: boolean) => void
 }) {
   const copy = t(lang)
   const videoRef = useRef<HTMLVideoElement | null>(null)
@@ -550,8 +607,24 @@ function ClipCard({
     }
   }, [clip.end, clip.start, clip.fillMode])
 
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video) return
+    const seek = () => {
+      const raw = clip.start + (clip.end - clip.start) * 0.45
+      const limit = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : clip.end
+      const cover = Math.min(Math.max(0, raw), Math.max(0, limit - 0.05))
+      if (video.paused) video.currentTime = cover
+      if (bgRef.current) bgRef.current.currentTime = cover
+    }
+    video.addEventListener('loadeddata', seek)
+    if (video.readyState >= 2) seek()
+    return () => video.removeEventListener('loadeddata', seek)
+  }, [clip.end, clip.start, clip.fillMode])
+
   return (
-    <article className="card clip-card">
+    <article className={`card clip-card ${clip.duplicate ? 'duplicate' : ''}`}>
+      {clip.duplicate && <span className="dup-badge">{copy.duplicateBadge}</span>}
       <button
         className={`score-badge score-${clip.score >= 95 ? 'high' : clip.score >= 90 ? 'mid' : 'low'}`}
         type="button"
@@ -574,7 +647,7 @@ function ClipCard({
           <p className="muted">{clip.reason}</p>
         </div>
       )}
-      <div className={`clip-stage ${clip.fillMode} ${clip.autoZoom ? 'zoom' : ''}`} data-aspect={clip.aspect}>
+      <div className={`clip-stage ${clip.fillMode} ${clip.autoZoom ? 'zoom' : ''} ${clip.uniquify ? 'unique' : ''}`} data-aspect={clip.aspect}>
         {job.sourceKind === 'youtube' && job.youtubeId ? (
           <iframe
             title={clip.title}
@@ -610,6 +683,7 @@ function ClipCard({
           </>
         )}
         {clip.watermark && <span className="watermark">{copy.guestWatermark}</span>}
+        {clip.hookTitle && time <= clip.start + 3 && <span className="hook-title">{clip.hookText}</span>}
         {activeInsert && <span className="broll-chip">{activeInsert.label}</span>}
         <div
           className={`caption-overlay ${job.captionStyle}`}
@@ -647,6 +721,7 @@ function ClipCard({
       </label>
       <div className="clip-meta">
         <h3>{clip.title}</h3>
+        <p>{clip.reason}</p>
         <p className="timecode muted">
           {formatTimecode(clip.start)} – {formatTimecode(clip.end)}
         </p>
@@ -676,9 +751,20 @@ function ClipCard({
         <button className="btn btn-ghost" type="button" onClick={onEdit}>
           {copy.editSubtitles}
         </button>
-        <button className="btn btn-primary" type="button" disabled={exporting} onClick={() => onDownload(false)}>
-          {exporting ? copy.exporting : copy.download1080}
-        </button>
+        {plan === 'free' ? (
+          <>
+            <button className="btn btn-ghost" type="button" disabled={exporting} onClick={() => onDownload(false, true)}>
+              {exporting ? copy.exporting : copy.downloadWatermark}
+            </button>
+            <button className="btn btn-primary" type="button" onClick={onNeedPro}>
+              {copy.downloadHdTariffs}
+            </button>
+          </>
+        ) : (
+          <button className="btn btn-primary" type="button" disabled={exporting} onClick={() => onDownload(false)}>
+            {exporting ? copy.exporting : copy.download1080}
+          </button>
+        )}
         <button
           className="btn btn-ghost"
           type="button"
@@ -731,7 +817,7 @@ function ClipEditor({
     <>
       <div className="editor-backdrop" onClick={onClose} />
       <aside className="editor-panel" role="dialog" aria-modal="true" aria-labelledby="editor-title">
-        <h2 id="editor-title">{copy.editorTitle}</h2>
+        <h2 id="editor-title">{copy.editorClipTitle}</h2>
         <div className="tabs">
           <button className={tab === 'captions' ? 'active' : ''} type="button" onClick={() => setTab('captions')}>
             {copy.captionsTab}
@@ -764,6 +850,29 @@ function ClipEditor({
           <span>{copy.brollToggle}</span>
           <input type="checkbox" checked={clip.broll} onChange={() => onLiveChange({ ...clip, broll: !clip.broll })} />
         </label>
+        <label className="switch-row">
+          <span>{copy.uniquifyToggle}</span>
+          <input
+            type="checkbox"
+            checked={clip.uniquify}
+            onChange={() => onLiveChange({ ...clip, uniquify: !clip.uniquify })}
+          />
+        </label>
+        <label className="switch-row">
+          <span>{copy.hookToggle}</span>
+          <input
+            type="checkbox"
+            checked={clip.hookTitle}
+            onChange={() => onLiveChange({ ...clip, hookTitle: !clip.hookTitle })}
+          />
+        </label>
+        <div className="field">
+          <input
+            value={clip.hookText}
+            onChange={(event) => onLiveChange({ ...clip, hookText: event.target.value })}
+            aria-label={copy.hookToggle}
+          />
+        </div>
         {clip.inserts.map((insert) => (
           <div className="broll-row" key={insert.id}>
             <span>{insert.label}</span>
@@ -797,6 +906,38 @@ function ClipEditor({
             <div className="field">
               <label htmlFor="caption-text">{copy.editorText}</label>
               <textarea id="caption-text" rows={5} value={text} onChange={(event) => setText(event.target.value)} />
+            </div>
+            <div className="field">
+              <span className="field-label">{copy.phraseList}</span>
+              {captionPhrases(clip.captions.words).map((phrase) => (
+                <label className="phrase-row" key={`${phrase.start}-${phrase.end}`}>
+                  <span className="mono muted">
+                    {formatTimecode(phrase.start)} – {formatTimecode(phrase.end)}
+                  </span>
+                  <input
+                    value={phrase.text}
+                    onChange={(event) => {
+                      const nextText = event.target.value
+                      const parts = nextText.split(/\s+/).filter(Boolean)
+                      const span = Math.max(0.4, phrase.end - phrase.start)
+                      const replacement = (parts.length > 0 ? parts : ['']).map((part, index, list) => ({
+                        text: part,
+                        start: phrase.start + (span * index) / list.length,
+                        end: phrase.start + (span * (index + 1)) / list.length,
+                        emphasized: phrase.words[index]?.emphasized,
+                      }))
+                      const words = [
+                        ...clip.captions.words.slice(0, phrase.from),
+                        ...replacement,
+                        ...clip.captions.words.slice(phrase.to),
+                      ]
+                      const joined = words.map((item) => item.text).join(' ')
+                      setText(joined)
+                      onLiveChange({ ...clip, captions: { ...clip.captions, text: joined, words } })
+                    }}
+                  />
+                </label>
+              ))}
             </div>
             <p className="muted">{copy.wordAccentHint}</p>
             <div className="word-picks">

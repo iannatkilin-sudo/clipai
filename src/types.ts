@@ -3,7 +3,7 @@ export type View = 'landing' | 'studio' | 'privacy' | 'terms' | 'refund'
 export type Billing = 'pack' | 'subscription'
 export type BillPeriod = 'monthly' | 'yearly'
 export type PlanId = 'free' | 'starter' | 'pro'
-export type PayTab = 'ru' | 'foreign' | 'crypto'
+export type PayTab = 'ru' | 'foreign' | 'crypto' | 'stars'
 export type CryptoNet = 'bep20' | 'trc20'
 export type SpeechLang = 'ru' | 'en' | 'auto'
 export type ClipLength = 'auto' | 'short' | 'medium'
@@ -65,6 +65,10 @@ export type ViralClip = {
   musicVolume: number
   locked?: boolean
   watermark?: boolean
+  duplicate?: boolean
+  hookTitle: boolean
+  hookText: string
+  uniquify: boolean
 }
 
 export type RepurposeJob = {
@@ -78,4 +82,5 @@ export type RepurposeJob = {
   clipLength: ClipLength
   captionStyle: CaptionStyle
   aspect: AspectChoice
+  segmentLimit?: number
 }
