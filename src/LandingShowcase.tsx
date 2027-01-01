@@ -36,7 +36,7 @@ export function HeroDemo({ lang }: { lang: Lang }) {
             <span />
             <span />
             <span />
-            <strong>ClipAi.io</strong>
+            <strong>klipmy.com</strong>
           </div>
           {stage === 0 && (
             <div className="demo-link">

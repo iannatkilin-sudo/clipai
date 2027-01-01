@@ -26,8 +26,8 @@ function sampleSvg(title: string, mode: string) {
 
 export function samplePhotoUrl(lang: Lang) {
   return lang === 'ru'
-    ? sampleSvg('Образец ClipAi.io', 'Фото → Видео')
-    : sampleSvg('ClipAi.io sample', 'Photo → Video')
+    ? sampleSvg('Образец klipmy.com', 'Фото → Видео')
+    : sampleSvg('klipmy.com sample', 'Photo → Video')
 }
 
 const MIN_MODEL_SIDE = 512

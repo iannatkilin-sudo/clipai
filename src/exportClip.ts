@@ -120,7 +120,7 @@ export async function exportClip1080(
         ctx.font = `700 ${Math.round(canvas.width * 0.035)}px Montserrat, sans-serif`
         ctx.fillStyle = 'rgba(248,250,252,0.55)'
         ctx.textAlign = 'right'
-        ctx.fillText('ClipAi.io', canvas.width - 28, 48)
+        ctx.fillText('klipmy.com', canvas.width - 28, 48)
       }
       if (video.currentTime >= clip.end || video.ended) {
         video.pause()
