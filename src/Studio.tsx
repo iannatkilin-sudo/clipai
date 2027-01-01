@@ -7,6 +7,16 @@ import {
   fillModeLabel,
   t,
 } from './i18n'
+import {
+  clipList,
+  getJobStatus,
+  isAbortError,
+  mediaUrl,
+  renderClips,
+  startAnalyze,
+  wait,
+  type BackendClip,
+} from './lib/clipApi'
 import { fetchProfile, spendProfileMinutes } from './lib/profile'
 import { MUSIC_CATEGORIES, MUSIC_TRACKS, playMusicPreview, setMusicPreviewVolume, stopMusicPreview } from './music'
 import { clipsForJob, formatTimecode, markDuplicates, minutesForDuration, rebuildCaptionWords, retimedClip } from './repurpose'
@@ -51,6 +61,95 @@ function formatEta(total: number) {
 
 function sourceKey(job: RepurposeJob, seconds: number) {
   return `${job.sourceName}|${job.sourceKind}|${Math.round(seconds)}`
+}
+
+function usesBackend(job: RepurposeJob) {
+  return job.sourceKind !== 'file' && /^https?:\/\//i.test(job.sourceUrl)
+}
+
+function analyzeLanguage(job: RepurposeJob, lang: Lang) {
+  if (job.speechLang === 'en' || job.speechLang === 'ru') return job.speechLang
+  return lang
+}
+
+function analyzeAspect(job: RepurposeJob) {
+  return job.aspect === 'auto' ? '9:16' : job.aspect
+}
+
+function backendStageIndex(status: string) {
+  const value = status.toLowerCase()
+  if (value === 'transcribing') return 1
+  if (value === 'analyzing' || value === 'ready_for_selection') return 2
+  return 0
+}
+
+function isReadyStatus(status: string) {
+  const value = status.toLowerCase()
+  return value === 'ready_for_selection' || value === 'ready' || value === 'done' || value === 'completed'
+}
+
+function isRenderDone(status: string, clips: BackendClip[]) {
+  const value = status.toLowerCase()
+  if (value === 'done' || value === 'completed' || value === 'rendered' || value === 'ready') return true
+  return clips.some((clip) => Boolean(clip.video_url))
+}
+
+function isErrorStatus(status: string) {
+  const value = status.toLowerCase()
+  return value === 'error' || value === 'failed'
+}
+
+function clipScore(clip: BackendClip) {
+  const score = Number(clip.score ?? clip.virality ?? clip.virality_score ?? 0)
+  return Number.isFinite(score) ? Math.max(0, Math.min(100, Math.round(score))) : 0
+}
+
+function mapBackendClip(clip: BackendClip, index: number, job: RepurposeJob, lang: Lang): ViralClip {
+  const start = Number(clip.start ?? clip.start_time ?? 0)
+  const end = Number(clip.end ?? clip.end_time ?? start + 15)
+  const title = clip.title?.trim() || (lang === 'ru' ? `Клип ${index + 1}` : `Clip ${index + 1}`)
+  const score = clipScore(clip)
+  const aspect = resolveAspect(job.aspect, { width: 0, height: 0, name: job.sourceName, topic: job.topic })
+  return {
+    id: String(clip.id || `clip-${index + 1}`),
+    title,
+    start: Number.isFinite(start) ? start : 0,
+    end: Number.isFinite(end) && end > start ? end : start + 15,
+    score,
+    reason: clip.reason || title,
+    breakdown: {
+      hook: Math.min(99, score + 1),
+      retention: Math.max(70, score - 2),
+      value: Math.max(68, score - 3),
+    },
+    hashtags: Array.isArray(clip.hashtags) ? clip.hashtags : [],
+    aspect,
+    fillMode: 'focus',
+    autoZoom: true,
+    broll: false,
+    inserts: [],
+    musicId: null,
+    musicVolume: 0.12,
+    hookTitle: false,
+    hookText: title,
+    uniquify: false,
+    thumbnailUrl: mediaUrl(clip.thumbnail_url),
+    videoUrl: clip.video_url ? mediaUrl(clip.video_url) : undefined,
+    captions: {
+      text: title,
+      font: 'Montserrat',
+      color: '#FFFFFF',
+      highlight: '#FDE047',
+      lift: 18,
+      words: [],
+      autoEmoji: false,
+      emoji: '',
+    },
+  }
+}
+
+function watermarkForPlan(plan: PlanId, guest: boolean) {
+  return guest || plan === 'free'
 }
 
 export type RenderNotice = {
@@ -110,6 +209,8 @@ export function Studio({
   const [exportingId, setExportingId] = useState<string | null>(null)
   const [longOpen, setLongOpen] = useState(false)
   const startedFor = useRef('')
+  const abortRef = useRef<AbortController | null>(null)
+  const [backendJobId, setBackendJobId] = useState('')
   const [paidSources, setPaidSources] = useState<string[]>([])
   const editorClip = clips.find((clip) => clip.id === editorId) ?? moments.find((clip) => clip.id === editorId) ?? null
   const lockedCount = moments.filter((clip) => clip.locked).length
@@ -119,7 +220,14 @@ export function Studio({
   const cost = guest || alreadyPaid ? 0 : sourceMinutes
   const shortfall = Boolean(userId && cost > minutes)
 
+  const backendFlow = Boolean(job && usesBackend(job))
   const stepLabel = (step: ProcessStep) => {
+    if (backendFlow && phase === 'analyze') {
+      if (step === 'load') return copy.stepDownloading
+      if (step === 'whisper') return copy.stepTranscribing
+      return copy.stepAnalyzing
+    }
+    if (backendFlow && phase === 'render') return copy.stepRendering
     if (step === 'load') return copy.stepLoad
     if (step === 'whisper') return copy.stepWhisper
     if (step === 'hooks') return copy.stepHooks
@@ -148,14 +256,84 @@ export function Studio({
     setStepIndex(steps.length)
   }
 
+  const applyFoundClips = (found: ViralClip[], nextDuration: number) => {
+    const marked = markDuplicates(found).map((clip, index) => ({
+      ...clip,
+      locked: guest && index >= 3,
+      watermark: watermarkForPlan(plan, guest),
+    }))
+    setDuration(nextDuration > 0 ? nextDuration : 180)
+    setSourceSeconds(nextDuration > 0 ? nextDuration : 180)
+    setMoments(marked)
+    setSelected(
+      marked
+        .filter((clip) => !clip.locked && !clip.duplicate)
+        .slice(0, guest ? 3 : marked.length)
+        .map((clip) => clip.id),
+    )
+    setPhase('pick')
+  }
+
+  const pollUntil = async (
+    jobId: string,
+    signal: AbortSignal,
+    isDone: (status: string, clips: BackendClip[]) => boolean,
+  ) => {
+    while (!signal.aborted) {
+      const snapshot = await getJobStatus(jobId)
+      const clips = clipList(snapshot)
+      const progress = Math.max(0, Math.min(100, Math.round(Number(snapshot.progress ?? 0))))
+      setPct(progress)
+      setStepIndex(backendStageIndex(snapshot.status))
+      if (isErrorStatus(snapshot.status)) {
+        throw new Error(snapshot.error || snapshot.detail || copy.processFail)
+      }
+      if (isDone(snapshot.status, clips)) return snapshot
+      await wait(2000, signal)
+    }
+    throw new DOMException('Aborted', 'AbortError')
+  }
+
   const analyze = async (nextJob: RepurposeJob) => {
     if (!authReady) return
+    abortRef.current?.abort()
+    const controller = new AbortController()
+    abortRef.current = controller
     setError('')
     setClips([])
     setMoments([])
+    setBackendJobId('')
     setCollapsed(false)
     setPhase('analyze')
+    setStepIndex(0)
+    setPct(4)
+    setEta(0)
     try {
+      if (usesBackend(nextJob)) {
+        const jobId = await startAnalyze({
+          url: nextJob.sourceUrl,
+          language: analyzeLanguage(nextJob, lang),
+          keywords: nextJob.topic || '',
+          aspect_ratio: analyzeAspect(nextJob),
+          subtitle_style: nextJob.captionStyle,
+        })
+        if (controller.signal.aborted) return
+        setBackendJobId(jobId)
+        const snapshot = await pollUntil(jobId, controller.signal, (status) => isReadyStatus(status))
+        const found = clipList(snapshot).map((clip, index) => mapBackendClip(clip, index, nextJob, lang))
+        if (found.length === 0) throw new Error(copy.processFail)
+        const nextDuration = Number(snapshot.duration || 0) || Math.max(...found.map((clip) => clip.end), 180)
+        if (nextDuration > 90 * 60 && !nextJob.segmentLimit) {
+          setLongOpen(true)
+          setPhase('idle')
+          return
+        }
+        setPct(100)
+        setStepIndex(3)
+        applyFoundClips(found, nextDuration)
+        return
+      }
+
       let nextDuration =
         nextJob.sourceKind === 'youtube' || nextJob.sourceKind === 'vk' || nextJob.sourceKind === 'yandex' ? 240 : 0
       let width = 0
@@ -178,25 +356,13 @@ export function Studio({
         name: nextJob.sourceName,
         topic: nextJob.topic,
       })
-      const found = clipsForJob(nextJob, nextDuration || 180, lang, resolved).map((clip, index) => ({
-        ...clip,
-        locked: guest && index >= 3,
-        watermark: guest,
-      }))
-      setDuration(nextDuration > 0 ? nextDuration : 180)
-      setSourceSeconds(nextDuration > 0 ? nextDuration : 180)
-      setMoments(found)
-      setSelected(
-        found
-          .filter((clip) => !clip.locked && !clip.duplicate)
-          .slice(0, guest ? 3 : found.length)
-          .map((clip) => clip.id),
-      )
-      setPhase('pick')
+      const found = clipsForJob(nextJob, nextDuration || 180, lang, resolved)
+      applyFoundClips(found, nextDuration > 0 ? nextDuration : 180)
     } catch (caught) {
+      if (isAbortError(caught)) return
       const message = caught instanceof Error ? caught.message : String(caught)
       console.error(message)
-      setError(copy.processFail)
+      setError(message && message !== copy.processFail ? copy.processFailDetail(message) : copy.processFail)
       setPhase('idle')
     }
   }
@@ -223,6 +389,60 @@ export function Studio({
           return
         }
       }
+
+      if (usesBackend(job) && backendJobId) {
+        abortRef.current?.abort()
+        const controller = new AbortController()
+        abortRef.current = controller
+        const watermark = watermarkForPlan(plan, guest)
+        setStepIndex(0)
+        setPct(8)
+        const rendered = await renderClips(
+          backendJobId,
+          chosen.map((clip) => ({
+            id: clip.id,
+            start: clip.start,
+            end: clip.end,
+            title: clip.title,
+            aspect_ratio: clip.aspect,
+            crop_mode: clip.fillMode === 'blur' ? 'blur' : 'center',
+            watermark,
+            subtitles: clip.captions.words,
+          })),
+        )
+        let readyClips = clipList(rendered)
+        if (!isRenderDone(rendered.status || '', readyClips)) {
+          const snapshot = await pollUntil(backendJobId, controller.signal, (status, clips) => isRenderDone(status, clips))
+          readyClips = clipList(snapshot)
+        }
+        const byId = new Map(readyClips.map((clip, index) => [String(clip.id || `clip-${index + 1}`), clip]))
+        const nextClips = chosen.map((clip, index) => {
+          const remote = byId.get(clip.id) || readyClips[index]
+          return {
+            ...clip,
+            watermark,
+            locked: false,
+            thumbnailUrl: remote?.thumbnail_url ? mediaUrl(remote.thumbnail_url) : clip.thumbnailUrl,
+            videoUrl: remote?.video_url ? mediaUrl(remote.video_url) : clip.videoUrl,
+          }
+        })
+        if (nextClips.some((clip) => !clip.videoUrl)) {
+          throw new Error(copy.processFail)
+        }
+        if (userId && cost > 0) {
+          const profile = await fetchProfile(userId)
+          const spent = await spendProfileMinutes(userId, cost, profile.minutes)
+          setMinutes(spent.minutes)
+          const nextKey = sourceKey(job, sourceSeconds)
+          setPaidSources((current) => (current.includes(nextKey) ? current : [...current, nextKey]))
+        }
+        setPct(100)
+        setClips(nextClips)
+        setPhase('ready')
+        onRenderNotice({ active: false, ready: true, pct: 100 })
+        return
+      }
+
       await runSteps(RENDER_STEPS, Math.max(8, chosen.length * 3))
       if (userId && cost > 0) {
         const profile = await fetchProfile(userId)
@@ -235,9 +455,10 @@ export function Studio({
       setPhase('ready')
       onRenderNotice({ active: false, ready: true, pct: 100 })
     } catch (caught) {
+      if (isAbortError(caught)) return
       const message = caught instanceof Error ? caught.message : String(caught)
       console.error(message)
-      setError(copy.processFail)
+      setError(message && message !== copy.processFail ? copy.processFailDetail(message) : copy.processFail)
       setPhase('pick')
       onRenderNotice({ active: false, ready: false, pct: 0 })
     }
@@ -249,6 +470,10 @@ export function Studio({
     if (startedFor.current === key) return
     startedFor.current = key
     void analyze(job)
+    return () => {
+      abortRef.current?.abort()
+      startedFor.current = ''
+    }
   }, [job, authReady, userId])
 
   useEffect(() => {
@@ -267,7 +492,7 @@ export function Studio({
     setMoments((current) => markDuplicates(current.map((item) => (item.id === next.id ? next : item))))
   }
 
-  const steps = phase === 'analyze' ? ANALYZE_STEPS : RENDER_STEPS
+  const steps = phase === 'analyze' ? ANALYZE_STEPS : backendFlow ? (['assemble'] as ProcessStep[]) : RENDER_STEPS
   const showProgress = (phase === 'analyze' || phase === 'render') && !collapsed
 
   return (
@@ -313,7 +538,7 @@ export function Studio({
             <strong>{phase === 'analyze' ? copy.processing : copy.renderSelected}</strong>
             <span>{pct}%</span>
           </div>
-          <p className="muted">{copy.renderEta(formatEta(eta))}</p>
+          {!backendFlow && <p className="muted">{copy.renderEta(formatEta(eta))}</p>}
           <div className="step-list" style={{ marginTop: 12 }}>
             {steps.map((step, index) => {
               const state = index < stepIndex ? 'done' : index === stepIndex ? 'active' : ''
@@ -345,29 +570,39 @@ export function Studio({
               .sort((a, b) => Number(Boolean(a.duplicate)) - Number(Boolean(b.duplicate)) || b.score - a.score)
               .map((clip) => (
               <article className={`moment-row ${clip.locked ? 'locked' : ''} ${clip.duplicate ? 'duplicate' : ''}`} key={clip.id}>
-                <label className="moment-check">
-                  <input
-                    type="checkbox"
-                    checked={selected.includes(clip.id)}
-                    disabled={clip.locked}
-                    onChange={() =>
-                      setSelected((current) =>
-                        current.includes(clip.id) ? current.filter((id) => id !== clip.id) : [...current, clip.id],
-                      )
-                    }
-                  />
-                  <span>
-                    <strong>{clip.title}</strong>
-                    {clip.duplicate && (
-                      <em className="dup-badge" title={copy.duplicateHint}>
-                        {copy.duplicateBadge}
-                      </em>
-                    )}
-                    <em className={`score-badge score-${clip.score >= 95 ? 'high' : clip.score >= 90 ? 'mid' : 'low'}`}>
-                      {clip.score}/100
-                    </em>
-                  </span>
-                </label>
+                <div className="moment-card-head">
+                  {clip.thumbnailUrl ? (
+                    <img className="moment-thumb" src={clip.thumbnailUrl} alt={clip.title} />
+                  ) : null}
+                  <div className="moment-card-copy">
+                    <label className="moment-check">
+                      <input
+                        type="checkbox"
+                        checked={selected.includes(clip.id)}
+                        disabled={clip.locked}
+                        onChange={() =>
+                          setSelected((current) =>
+                            current.includes(clip.id) ? current.filter((id) => id !== clip.id) : [...current, clip.id],
+                          )
+                        }
+                      />
+                      <span>
+                        <strong>{clip.title}</strong>
+                        {clip.duplicate && (
+                          <em className="dup-badge" title={copy.duplicateHint}>
+                            {copy.duplicateBadge}
+                          </em>
+                        )}
+                        <em className={`score-badge score-${clip.score >= 95 ? 'high' : clip.score >= 90 ? 'mid' : 'low'}`}>
+                          {copy.virality(clip.score)}
+                        </em>
+                      </span>
+                    </label>
+                    <p className="timecode muted">
+                      {formatTimecode(clip.start)} – {formatTimecode(clip.end)}
+                    </p>
+                  </div>
+                </div>
                 {!clip.locked && (
                   <>
                     <div className="trim-row">
@@ -502,6 +737,15 @@ export function Studio({
                 onUnlock={onUnlock}
                 onNeedPro={onNeedPro}
                 onDownload={async (uhd, watermark) => {
+                  if (clip.videoUrl) {
+                    const link = document.createElement('a')
+                    link.href = clip.videoUrl
+                    link.download = `${clip.title || 'clip'}.mp4`
+                    link.target = '_blank'
+                    link.rel = 'noreferrer'
+                    link.click()
+                    return
+                  }
                   if (!job || job.sourceKind === 'youtube' || job.sourceKind === 'vk' || job.sourceKind === 'yandex') {
                     setError(copy.downloadNeedFile)
                     return
@@ -734,14 +978,16 @@ function ClipCard({
   const [copied, setCopied] = useState(false)
   const [openScore, setOpenScore] = useState(false)
   const activeWord = clip.captions.words.find((word) => time >= word.start && time <= word.end)
-  const playable = job.sourceKind !== 'youtube' && job.sourceKind !== 'vk'
+  const rendered = Boolean(clip.videoUrl)
+  const playable = rendered || (job.sourceKind !== 'youtube' && job.sourceKind !== 'vk')
+  const previewSrc = clip.videoUrl || job.sourceUrl
   const activeInsert = clip.broll ? clip.inserts.find((insert) => Math.abs(insert.at - time) < 1.2) : null
 
   useEffect(() => {
     const video = videoRef.current
     if (!video) return
     const onTime = () => {
-      if (video.currentTime >= clip.end) video.currentTime = clip.start
+      if (!rendered && video.currentTime >= clip.end) video.currentTime = clip.start
       setTime(video.currentTime)
       if (bgRef.current && Math.abs(bgRef.current.currentTime - video.currentTime) > 0.2) {
         bgRef.current.currentTime = video.currentTime
@@ -759,12 +1005,16 @@ function ClipCard({
       video.removeEventListener('play', onPlay)
       video.removeEventListener('pause', onPause)
     }
-  }, [clip.end, clip.start, clip.fillMode])
+  }, [clip.end, clip.start, clip.fillMode, rendered])
 
   useEffect(() => {
     const video = videoRef.current
     if (!video) return
     const seek = () => {
+      if (rendered) {
+        if (video.paused) video.currentTime = 0
+        return
+      }
       const raw = clip.start + (clip.end - clip.start) * 0.45
       const limit = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : clip.end
       const cover = Math.min(Math.max(0, raw), Math.max(0, limit - 0.05))
@@ -774,7 +1024,7 @@ function ClipCard({
     video.addEventListener('loadeddata', seek)
     if (video.readyState >= 2) seek()
     return () => video.removeEventListener('loadeddata', seek)
-  }, [clip.end, clip.start, clip.fillMode])
+  }, [clip.end, clip.start, clip.fillMode, rendered])
 
   return (
     <article className={`card clip-card ${clip.duplicate ? 'duplicate' : ''}`}>
@@ -806,7 +1056,9 @@ function ClipCard({
         </div>
       )}
       <div className={`clip-stage ${clip.fillMode} ${clip.autoZoom ? 'zoom' : ''} ${clip.uniquify ? 'unique' : ''}`} data-aspect={clip.aspect}>
-        {job.sourceKind === 'youtube' && job.youtubeId ? (
+        {rendered ? (
+          <video ref={videoRef} className="clip-fg" src={previewSrc} poster={clip.thumbnailUrl} playsInline controls />
+        ) : job.sourceKind === 'youtube' && job.youtubeId ? (
           <iframe
             title={clip.title}
             src={`https://www.youtube.com/embed/${job.youtubeId}?start=${Math.floor(clip.start)}&end=${Math.floor(clip.end)}&rel=0`}
@@ -840,32 +1092,34 @@ function ClipCard({
             />
           </>
         )}
-        {clip.watermark && <span className="watermark">{copy.guestWatermark}</span>}
-        {clip.hookTitle && time <= clip.start + 3 && <span className="hook-title">{clip.hookText}</span>}
-        {activeInsert && <span className="broll-chip">{activeInsert.label}</span>}
-        <div
-          className={`caption-overlay ${job.captionStyle}`}
-          style={{
-            color: clip.captions.color,
-            fontFamily: clip.captions.font,
-            bottom: `${clip.captions.lift}%`,
-            ['--highlight' as string]: clip.captions.highlight,
-          }}
-        >
-          {clip.captions.words.map((word) => (
-            <span
-              key={`${word.text}-${word.start}`}
-              className={`word ${activeWord?.start === word.start || word.emphasized ? 'active' : ''}`}
-              style={{
-                color:
-                  activeWord?.start === word.start || word.emphasized ? clip.captions.highlight : clip.captions.color,
-              }}
-            >
-              {word.text}{' '}
-            </span>
-          ))}
-          {clip.captions.autoEmoji && clip.captions.emoji ? <span>{clip.captions.emoji}</span> : null}
-        </div>
+        {clip.watermark && !rendered && <span className="watermark">{copy.guestWatermark}</span>}
+        {!rendered && clip.hookTitle && time <= clip.start + 3 && <span className="hook-title">{clip.hookText}</span>}
+        {!rendered && activeInsert && <span className="broll-chip">{activeInsert.label}</span>}
+        {!rendered && (
+          <div
+            className={`caption-overlay ${job.captionStyle}`}
+            style={{
+              color: clip.captions.color,
+              fontFamily: clip.captions.font,
+              bottom: `${clip.captions.lift}%`,
+              ['--highlight' as string]: clip.captions.highlight,
+            }}
+          >
+            {clip.captions.words.map((word) => (
+              <span
+                key={`${word.text}-${word.start}`}
+                className={`word ${activeWord?.start === word.start || word.emphasized ? 'active' : ''}`}
+                style={{
+                  color:
+                    activeWord?.start === word.start || word.emphasized ? clip.captions.highlight : clip.captions.color,
+                }}
+              >
+                {word.text}{' '}
+              </span>
+            ))}
+            {clip.captions.autoEmoji && clip.captions.emoji ? <span>{clip.captions.emoji}</span> : null}
+          </div>
+        )}
       </div>
       <RatioSwitch lang={lang} value={clip.aspect} onChange={(aspect) => onChange(withAspect(clip, aspect))} />
       {playable && <FillSwitch lang={lang} value={clip.fillMode} onChange={(fillMode) => onChange({ ...clip, fillMode })} />}
@@ -917,7 +1171,11 @@ function ClipCard({
         >
           {copy.editSubtitles}
         </button>
-        {plan === 'free' ? (
+        {clip.videoUrl ? (
+          <a className="btn btn-primary" href={clip.videoUrl} download={`${clip.title || 'clip'}.mp4`} target="_blank" rel="noreferrer">
+            {copy.downloadClip}
+          </a>
+        ) : plan === 'free' ? (
           <>
             <button className="btn btn-ghost" type="button" disabled={exporting} onClick={() => onDownload(false, true)}>
               {exporting ? copy.exporting : copy.downloadWatermark}

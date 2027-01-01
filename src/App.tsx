@@ -1,5 +1,5 @@
 ﻿import { useEffect, useRef, useState } from 'react'
-import { AuthModal } from './AuthModal'
+import { AuthModal, type AuthMode } from './AuthModal'
 import {
   ASPECT_CHOICES,
   CAPTION_STYLES,
@@ -16,8 +16,8 @@ import {
   speechLangLabel,
   t,
 } from './i18n'
-import { addProfileMinutes, fetchProfile, saveProfilePlan } from './lib/profile'
-import { ensureSession, supabase } from './lib/supabase'
+import { addProfileMinutes, saveProfilePlan } from './lib/profile'
+import { AUTH_EVENT, readSession, signOutUser } from './lib/localAuth'
 import { FaqAccordion, HeroDemo, HowSchemes, PreviewEditorMock, ResultsCarousel } from './LandingShowcase'
 import { minutesForDuration, parseSourceUrl } from './repurpose'
 import { Studio, type RenderNotice } from './Studio'
@@ -55,7 +55,7 @@ export default function App() {
   const [userEmail, setUserEmail] = useState('')
   const [authReady, setAuthReady] = useState(false)
   const [authOpen, setAuthOpen] = useState(false)
-  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin')
+  const [authMode, setAuthMode] = useState<AuthMode>('signin')
   const [authHint, setAuthHint] = useState('')
   const [profileError, setProfileError] = useState('')
   const [payNotice, setPayNotice] = useState('')
@@ -63,7 +63,7 @@ export default function App() {
   const [renderNotice, setRenderNotice] = useState<RenderNotice>({ active: false, ready: false, pct: 0 })
   const copy = t(lang)
 
-  const openAuth = (mode: 'signin' | 'signup' = 'signin', hint = '') => {
+  const openAuth = (mode: AuthMode = 'signin', hint = '') => {
     setAuthMode(mode)
     setAuthHint(hint)
     setAuthOpen(true)
@@ -71,62 +71,27 @@ export default function App() {
   }
 
   useEffect(() => {
-    let active = true
-
-    const applySession = async (nextUserId: string | null, email: string) => {
-      if (!active) return
-      setUserId(nextUserId)
-      setUserEmail(email)
-      if (!nextUserId) {
-        setMinutes(0)
-        setProfileError('')
-        setAuthReady(true)
-        return
-      }
+    const applySession = () => {
+      const session = readSession()
+      setUserId(session?.id ?? null)
+      setUserEmail(session?.email ?? '')
+      setMinutes(session?.minutes ?? 0)
       setProfileError('')
-      try {
-        const profile = await fetchProfile(nextUserId, email)
-        if (!active) return
-        setMinutes(profile.minutes)
-        if (profile.plan === 'starter' || profile.plan === 'pro') {
-          setPlan(profile.plan)
-          localStorage.setItem('clipai-plan', profile.plan)
-        }
-        if (profile.email) setUserEmail(profile.email)
-      } catch (caught) {
-        if (!active) return
-        const message = caught instanceof Error ? caught.message : String(caught)
-        console.error(message)
-        setMinutes(0)
-        setProfileError(message)
+      if (session) {
+        setPlan(session.plan)
+        localStorage.setItem('clipai-plan', session.plan)
       }
-      if (active) setAuthReady(true)
+      setAuthReady(true)
     }
 
-    void supabase.auth
-      .getSession()
-      .then(async ({ data }) => {
-        let session = data.session
-        if (session?.access_token && (session.expires_at ?? 0) * 1000 <= Date.now() + 30_000) {
-          session = (await ensureSession()) ?? session
-        }
-        const user = session?.user
-        void applySession(user?.id ?? null, user?.email ?? '')
-      })
-      .catch(() => {
-        void applySession(null, '')
-      })
-
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
-      const user = session?.user
-      void applySession(user?.id ?? null, user?.email ?? '')
-    })
-
+    applySession()
+    window.addEventListener(AUTH_EVENT, applySession)
+    window.addEventListener('storage', applySession)
     return () => {
-      active = false
-      data.subscription.unsubscribe()
+      window.removeEventListener(AUTH_EVENT, applySession)
+      window.removeEventListener('storage', applySession)
     }
-  }, [lang])
+  }, [])
 
   useEffect(() => {
     const nextCopy = t(lang)
@@ -225,7 +190,7 @@ export default function App() {
                 <button
                   className="btn btn-ghost sign-out"
                   onClick={() => {
-                    void supabase.auth.signOut()
+                    signOutUser()
                   }}
                 >
                   {copy.authSignOut}
@@ -266,7 +231,7 @@ export default function App() {
               <button
                 className="btn btn-ghost"
                 onClick={() => {
-                  void supabase.auth.signOut()
+                  signOutUser()
                   setMenuOpen(false)
                 }}
               >

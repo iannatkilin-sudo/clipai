@@ -1,9 +1,16 @@
 import { useEffect, useState } from 'react'
 import { t } from './i18n'
-import { supabase } from './lib/supabase'
+import {
+  findUserByEmail,
+  isValidEmail,
+  normalizeEmail,
+  registerUser,
+  resetUserPassword,
+  signInUser,
+} from './lib/localAuth'
 import type { Lang } from './types'
 
-type AuthMode = 'signin' | 'signup'
+export type AuthMode = 'signin' | 'signup' | 'reset'
 
 export function AuthModal({
   lang,
@@ -19,12 +26,18 @@ export function AuthModal({
   onAuthed: () => void
 }) {
   const copy = t(lang)
-  const [mode, setMode] = useState<AuthMode>(initialMode)
+  const [mode, setMode] = useState<AuthMode>(initialMode === 'reset' ? 'reset' : initialMode)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [resetOffer, setResetOffer] = useState(false)
+
+  useEffect(() => {
+    setMode(initialMode === 'reset' ? 'reset' : initialMode)
+  }, [initialMode])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -34,12 +47,51 @@ export function AuthModal({
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
-  const submit = async () => {
+  const switchMode = (next: AuthMode) => {
+    setMode(next)
     setError('')
     setNotice('')
-    const nextEmail = email.trim()
-    if (!nextEmail || !password) {
-      setError(copy.authNeedFields)
+    setPassword('')
+    setShowPassword(false)
+    setResetOffer(false)
+  }
+
+  const startReset = () => {
+    setError('')
+    setNotice('')
+    const nextEmail = normalizeEmail(email)
+    if (!nextEmail) {
+      setError(copy.authNeedEmail)
+      return
+    }
+    if (!isValidEmail(nextEmail)) {
+      setError(copy.authInvalidEmail)
+      return
+    }
+    if (!findUserByEmail(nextEmail)) {
+      setError(copy.authUnknownEmail)
+      return
+    }
+    setPassword('')
+    setShowPassword(false)
+    setMode('reset')
+  }
+
+  const submit = () => {
+    setError('')
+    setNotice('')
+    const nextEmail = normalizeEmail(email)
+
+    if (!nextEmail) {
+      setError(copy.authNeedEmail)
+      return
+    }
+    if (!isValidEmail(nextEmail)) {
+      setError(copy.authInvalidEmail)
+      return
+    }
+    if (!password) {
+      setError(mode === 'reset' ? copy.authNeedPassword : copy.authNeedFields)
       return
     }
     if (password.length < 6) {
@@ -50,72 +102,69 @@ export function AuthModal({
     setBusy(true)
     try {
       if (mode === 'signup') {
-        const { data, error: signUpError } = await supabase.auth.signUp({
-          email: nextEmail,
-          password,
-        })
-        if (signUpError) throw signUpError
-        if (!data.session) {
-          setNotice(copy.authConfirmEmail)
-          return
-        }
-      } else {
-        const { error: signInError } = await supabase.auth.signInWithPassword({
-          email: nextEmail,
-          password,
-        })
-        if (signInError) throw signInError
+        registerUser(nextEmail, password)
+        onAuthed()
+        return
       }
+      if (mode === 'reset') {
+        resetUserPassword(nextEmail, password)
+        setNotice(copy.authPasswordUpdated)
+        setPassword('')
+        setMode('signin')
+        return
+      }
+      signInUser(nextEmail, password)
       onAuthed()
     } catch (caught) {
-      const message = caught instanceof Error ? caught.message : copy.authFailed
-      setError(mapAuthError(message, copy))
+      const message = caught instanceof Error ? caught.message : ''
+      if (message === 'exists') {
+        setError(copy.authExists)
+        return
+      }
+      if (message === 'wrong-password') {
+        setError(copy.authInvalid)
+        setResetOffer(true)
+        return
+      }
+      if (message === 'unknown') {
+        setError(copy.authUnknownEmail)
+        return
+      }
+      setError(copy.authInvalid)
     } finally {
       setBusy(false)
     }
   }
 
+  const title =
+    mode === 'signup' ? copy.authSignUpTitle : mode === 'reset' ? copy.authRecoverTitle : copy.authSignInTitle
+  const lead = mode === 'reset' ? copy.authResetLead : hint || copy.authLead
+
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div
-        className="card modal auth-modal"
-        onClick={(event) => event.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="auth-title"
-      >
-        <p className="auth-bonus">{copy.authBonus}</p>
-        <h2 id="auth-title">{mode === 'signup' ? copy.authSignUpTitle : copy.authSignInTitle}</h2>
-        <p className="muted">{hint || copy.authLead}</p>
-        <div className="tabs">
-          <button
-            className={mode === 'signin' ? 'active' : ''}
-            type="button"
-            onClick={() => {
-              setMode('signin')
-              setError('')
-              setNotice('')
-            }}
-          >
-            {copy.authSignIn}
-          </button>
-          <button
-            className={mode === 'signup' ? 'active' : ''}
-            type="button"
-            onClick={() => {
-              setMode('signup')
-              setError('')
-              setNotice('')
-            }}
-          >
-            {copy.authSignUp}
-          </button>
-        </div>
+    <div className="modal-backdrop">
+      <div className="card modal auth-modal" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+        <button className="auth-close-x" type="button" onClick={onClose} aria-label={copy.close}>
+          ✕
+        </button>
+        {mode !== 'reset' && <p className="auth-bonus">{copy.authBonus}</p>}
+        <h2 id="auth-title">{title}</h2>
+        <p className="muted">{lead}</p>
+        {mode !== 'reset' && (
+          <div className="tabs">
+            <button className={mode === 'signin' ? 'active' : ''} type="button" onClick={() => switchMode('signin')}>
+              {copy.authSignIn}
+            </button>
+            <button className={mode === 'signup' ? 'active' : ''} type="button" onClick={() => switchMode('signup')}>
+              {copy.authSignUp}
+            </button>
+          </div>
+        )}
         <form
           className="auth-form"
+          noValidate
           onSubmit={(event) => {
             event.preventDefault()
-            void submit()
+            submit()
           }}
         >
           <div className="field">
@@ -123,29 +172,66 @@ export function AuthModal({
             <input
               id="auth-email"
               type="email"
+              inputMode="email"
               autoComplete="email"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
               value={email}
-              onChange={(event) => setEmail(event.target.value)}
+              onChange={(event) => {
+                setEmail(event.target.value)
+                setResetOffer(false)
+              }}
               placeholder={copy.authEmailPlaceholder}
             />
           </div>
           <div className="field">
-            <label htmlFor="auth-password">{copy.authPassword}</label>
-            <input
-              id="auth-password"
-              type="password"
-              autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              placeholder={copy.authPasswordPlaceholder}
-            />
+            <label htmlFor="auth-password">{mode === 'reset' ? copy.authNewPassword : copy.authPassword}</label>
+            <div className="password-wrap">
+              <input
+                id="auth-password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete={mode === 'signup' || mode === 'reset' ? 'new-password' : 'current-password'}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                placeholder={copy.authPasswordPlaceholder}
+              />
+              <button
+                className="password-eye"
+                type="button"
+                onClick={() => setShowPassword((open) => !open)}
+                aria-label={showPassword ? copy.authHidePassword : copy.authShowPassword}
+              >
+                {showPassword ? <EyeOffIcon /> : <EyeIcon />}
+              </button>
+            </div>
           </div>
+          {mode === 'signin' && (
+            <button
+              className={resetOffer ? 'btn btn-ghost' : 'auth-forgot text-link'}
+              type="button"
+              onClick={startReset}
+            >
+              {copy.authResetPassword}
+            </button>
+          )}
           {error && <div className="alert">{error}</div>}
           {notice && <div className="alert chosen-note">{notice}</div>}
           <button className="btn btn-primary" type="submit" disabled={busy}>
-            {busy ? copy.authWorking : mode === 'signup' ? copy.authCreateAccount : copy.authSignIn}
+            {busy
+              ? copy.authWorking
+              : mode === 'signup'
+                ? copy.authCreateAccount
+                : mode === 'reset'
+                  ? copy.authResetPassword
+                  : copy.authSignIn}
           </button>
         </form>
+        {mode === 'reset' && (
+          <button className="btn btn-ghost" type="button" onClick={() => switchMode('signin')}>
+            {copy.authBackToSignIn}
+          </button>
+        )}
         <button className="btn btn-ghost" type="button" onClick={onClose}>
           {copy.close}
         </button>
@@ -154,14 +240,28 @@ export function AuthModal({
   )
 }
 
-function mapAuthError(
-  message: string,
-  copy: ReturnType<typeof t>,
-) {
-  const text = message.toLowerCase()
-  if (text.includes('invalid login') || text.includes('invalid credentials')) return copy.authInvalid
-  if (text.includes('already registered') || text.includes('already been registered')) return copy.authExists
-  if (text.includes('email not confirmed')) return copy.authConfirmEmail
-  if (text.includes('password')) return copy.authPasswordShort
-  return copy.authFailed
+function EyeIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M2.5 12s3.5-7 9.5-7 9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7Z"
+        stroke="currentColor"
+        strokeWidth="1.8"
+      />
+      <circle cx="12" cy="12" r="3" stroke="currentColor" strokeWidth="1.8" />
+    </svg>
+  )
+}
+
+function EyeOffIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M3 3l18 18M10.6 10.6A3 3 0 0 0 12 15a3 3 0 0 0 2.4-4.4M9.9 5.2A10.8 10.8 0 0 1 12 5c6 0 9.5 7 9.5 7a16.7 16.7 0 0 1-3.2 3.8M6.1 6.1C3.8 7.8 2.5 12 2.5 12s3.5 7 9.5 7c1.4 0 2.7-.3 3.9-.8"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+    </svg>
+  )
 }

@@ -590,6 +590,27 @@ h3,
   background: #0f131b;
 }
 
+.moment-thumb {
+  width: 92px;
+  aspect-ratio: 9 / 16;
+  object-fit: cover;
+  border-radius: 12px;
+  background: #05070b;
+  border: 1px solid var(--line);
+}
+
+.moment-card-head {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.moment-card-copy {
+  display: grid;
+  gap: 6px;
+  flex: 1;
+}
+
 .moment-row.locked,
 .locked-card {
   filter: blur(0.2px);
@@ -1059,6 +1080,63 @@ h3,
 .auth-bonus {
   color: #6ee7b7;
   font-weight: 700;
+}
+
+.auth-modal {
+  position: relative;
+  padding-top: 28px;
+}
+
+.auth-close-x {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #0f131b;
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1;
+}
+
+.password-wrap {
+  position: relative;
+}
+
+.password-wrap input {
+  padding-right: 48px;
+}
+
+.password-eye {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+}
+
+.password-eye:hover,
+.password-eye:focus-visible {
+  color: var(--ink);
+}
+
+.auth-forgot {
+  display: inline-flex;
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--blue-2);
+  font-size: 14px;
 }
 
 .crypto-nets {

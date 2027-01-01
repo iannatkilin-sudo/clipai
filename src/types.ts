@@ -69,6 +69,8 @@ export type ViralClip = {
   hookTitle: boolean
   hookText: string
   uniquify: boolean
+  thumbnailUrl?: string
+  videoUrl?: string
 }
 
 export type RepurposeJob = {

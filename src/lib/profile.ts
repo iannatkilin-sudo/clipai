@@ -1,4 +1,10 @@
 import type { PlanId } from '../types'
+import {
+  addLocalMinutes,
+  readLocalUser,
+  saveLocalPlan,
+  spendLocalMinutes,
+} from './localAuth'
 import { supabase } from './supabase'
 
 export const SIGNUP_MINUTES = 45
@@ -77,6 +83,15 @@ function balancePatch(amount: number): { minutes_balance: number } | { credits: 
 }
 
 export async function fetchProfile(userId: string, email?: string | null): Promise<Profile> {
+  const local = readLocalUser(userId)
+  if (local) {
+    return {
+      id: local.id,
+      email: local.email || email || '',
+      plan: local.plan,
+      minutes: local.minutes,
+    }
+  }
   await detectSchema()
   const { data, error } = await supabase.from('profiles').select(selectColumns()).eq('id', userId).maybeSingle()
   if (error) throw profileError(error, 'profiles select failed')
@@ -108,6 +123,15 @@ export async function fetchProfile(userId: string, email?: string | null): Promi
 }
 
 export async function addProfileMinutes(userId: string, amount: number) {
+  const local = addLocalMinutes(userId, amount)
+  if (local) {
+    return {
+      id: local.id,
+      email: local.email,
+      plan: local.plan,
+      minutes: local.minutes,
+    }
+  }
   const profile = await fetchProfile(userId)
   const next = profile.minutes + Math.max(0, Math.floor(amount))
   const { data, error } = await supabase
@@ -122,6 +146,15 @@ export async function addProfileMinutes(userId: string, amount: number) {
 }
 
 export async function spendProfileMinutes(userId: string, amount: number, current: number) {
+  const local = spendLocalMinutes(userId, amount, current)
+  if (local) {
+    return {
+      id: local.id,
+      email: local.email,
+      plan: local.plan,
+      minutes: local.minutes,
+    }
+  }
   if (current < amount) throw new Error('insufficient')
   const next = current - amount
   const column = balanceColumn ?? 'credits'
@@ -140,6 +173,7 @@ export async function spendProfileMinutes(userId: string, amount: number, curren
 }
 
 export async function saveProfilePlan(userId: string, plan: PlanId) {
+  if (saveLocalPlan(userId, plan)) return
   await detectSchema()
   if (!hasPlanColumn) return
   const { error } = await supabase.from('profiles').update({ plan }).eq('id', userId)
